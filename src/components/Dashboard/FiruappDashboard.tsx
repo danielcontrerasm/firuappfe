@@ -878,8 +878,12 @@ const FiruappDashboard: React.FC = () => {
 
   if (isMobile) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
     pets={filteredDashboardPets}
-    selectedPet={selectedPet}
-    onSelect={setSelectedPetId}
+    selectedPetId={selectedPetId}
+    mapFocusKey={mapFocusKey}
+    onSelect={(id) => {
+      setSelectedPetId(id);
+      setMapFocusKey((current) => current + 1);
+    }}
     onLocationsChange={handleLocationsChange}
     alertCount={alertMessages.length}
     city={selectedPetGpsCity}

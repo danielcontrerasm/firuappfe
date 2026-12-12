@@ -53,6 +53,7 @@ interface MapViewProps {
   onSelectPet?: (id: string) => void;
   selectedPetId?: string;
   mapFocusKey?: string | number;
+  focusOnPetTap?: boolean;
   onLocationsChange?: (locations: PetLocation[]) => void;
   containerRef?: React.Ref<HTMLDivElement>;
   mapResizeKey?: string | number;
@@ -227,7 +228,14 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
     .filter(Boolean) as PetGeofence[];
 };
 
-export const CenterMap: React.FC<{ markers: PetLocation[]; selectionKey: string; selectedPetId?: string }> = ({ markers, selectionKey, selectedPetId }) => {
+interface CenterMapProps {
+  markers: PetLocation[];
+  selectionKey: string;
+  selectedPetId?: string;
+  focusOnPetTap?: boolean;
+}
+
+export const CenterMap: React.FC<CenterMapProps> = ({ markers, selectionKey, selectedPetId, focusOnPetTap }) => {
   const map = useMap();
   const fittedSelection = useRef<string | null>(null);
 
@@ -242,13 +250,17 @@ export const CenterMap: React.FC<{ markers: PetLocation[]; selectionKey: string;
       : undefined;
 
     if (selectedMarker) {
-      map.flyTo([selectedMarker.latitude, selectedMarker.longitude], Math.max(map.getZoom(), 15), { duration: 0.55 });
+      const zoom = focusOnPetTap
+        ? Math.min(map.getMaxZoom(), Math.max(15, map.getZoom() + 1))
+        : Math.max(15, map.getZoom());
+      map.flyTo([selectedMarker.latitude, selectedMarker.longitude], zoom, { duration: 0.55 });
     } else {
+      if (focusOnPetTap && selectedPetId) return;
       const bounds = L.latLngBounds(markers.map((pet) => [pet.latitude, pet.longitude]));
       map.fitBounds(bounds, { padding: [80, 80], maxZoom: 14 });
     }
     fittedSelection.current = selectionKey;
-  }, [markers, map, selectedPetId, selectionKey]);
+  }, [markers, map, selectedPetId, selectionKey, focusOnPetTap]);
 
   return null;
 };
@@ -329,6 +341,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   onSelectPet,
   selectedPetId,
   mapFocusKey,
+  focusOnPetTap = false,
   onLocationsChange,
   containerRef,
   mapResizeKey,
@@ -391,7 +404,10 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     [pets]
   );
   // Metadata and GPS refreshes keep the same selection, preserving manual zoom and panning.
-  const selectionKey = JSON.stringify([petDataMode, selectedPetId || null, mapFocusKey || null, Array.from(visiblePetIds).sort()]);
+  const selectionKey = JSON.stringify([
+    petDataMode, selectedPetId, mapFocusKey,
+    focusOnPetTap && selectedPetId ? null : Array.from(visiblePetIds).sort(),
+  ]);
 
   useEffect(() => {
     const fetchPetLocations = async () => {
@@ -794,7 +810,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
             attribution={activeMapStyle.attribution}
           />
           <MapResizeSync resizeKey={mapResizeKey} />
-          <CenterMap markers={displayMarkers} selectionKey={selectionKey} selectedPetId={selectedPetId} />
+          <CenterMap markers={displayMarkers} selectionKey={selectionKey} selectedPetId={selectedPetId} focusOnPetTap={focusOnPetTap} />
           <MapControls coordinates={displayMarkers.map(pet => [pet.latitude, pet.longitude])} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
 
           {/*
@@ -855,7 +871,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
               ? "out_of_geofence"
               : (petId && statusByPetId[petId]) || pet.status;
             const markerState = isAlertStatus(markerStatus) ? "alert" : "safe";
-            const dashboardPetId = petId ? dashboardPetIdByLocationPetId[petId] : undefined;
+            const dashboardPetId = dashboardPetIdByLocationPetId[petId ?? String(pet.id)];
 
             return (
               <Marker
@@ -868,11 +884,13 @@ const FiruappMapView: React.FC<MapViewProps> = ({
                   },
                 }}
               >
-                <Popup>
-                  <strong>{pet.petName || "Unnamed Pet"}</strong>
-                  <br />
-                  Last seen: {pet.timestamp ? new Date(pet.timestamp).toLocaleString() : "Unknown"}
-                </Popup>
+                {!focusOnPetTap && (
+                  <Popup>
+                    <strong>{pet.petName || "Unnamed Pet"}</strong>
+                    <br />
+                    Last seen: {pet.timestamp ? new Date(pet.timestamp).toLocaleString() : "Unknown"}
+                  </Popup>
+                )}
               </Marker>
             );
           })}

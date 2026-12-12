@@ -209,7 +209,7 @@ test("top controls toggle geofences and select map styles", async () => {
   expectBothPetsOnMap();
 });
 
-test("uses the same demo and map controls in the mobile dashboard", async () => {
+const mockMobileViewport = () => {
   const previousMatchMedia = window.matchMedia;
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     matches: query === "(max-width:899.95px)",
@@ -217,6 +217,11 @@ test("uses the same demo and map controls in the mobile dashboard", async () => 
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
   }));
+  return () => { window.matchMedia = previousMatchMedia; };
+};
+
+test("uses the same demo and map controls in the mobile dashboard", async () => {
+  const restoreMatchMedia = mockMobileViewport();
   try {
     render(<FiruappDashboard />);
     const controls = within(await screen.findByRole("group", { name: "Dashboard controls" }));
@@ -235,6 +240,32 @@ test("uses the same demo and map controls in the mobile dashboard", async () => 
     await screen.findByRole("heading", { name: "Mis mascotas (2)" });
     expectBothPetsOnMap();
   } finally {
-    window.matchMedia = previousMatchMedia;
+    restoreMatchMedia();
+  }
+});
+
+test("tapping a mobile marker, chip or pet row requests a fresh map focus without a dialog", async () => {
+  const restoreMatchMedia = mockMobileViewport();
+  try {
+    render(<FiruappDashboard />);
+    const marker = await screen.findByRole("button", { name: "Select Rocky" });
+    const mapProps = () => (FiruappMapView as jest.Mock).mock.calls.at(-1)[0];
+    const mapContainer = screen.getByTestId("map-pets").closest(".firu-tracking-map") as HTMLElement;
+    mapContainer.scrollIntoView = jest.fn();
+    const chip = screen.getByRole("button", { name: /Rocky/, pressed: false });
+    const row = within(screen.getByRole("region", { name: "Mis mascotas" })).getByRole("button", { name: /Peluche/ });
+
+    expect(mapProps().selectedPetId).toBeUndefined();
+    fireEvent.click(marker);
+    expect(mapProps()).toMatchObject({ selectedPetId: "db-4", mapFocusKey: 1, focusOnPetTap: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(chip);
+    expect(mapProps()).toMatchObject({ selectedPetId: "db-4", mapFocusKey: 2 });
+    fireEvent.click(row);
+    expect(mapProps()).toMatchObject({ selectedPetId: "db-1", mapFocusKey: 3 });
+    expect(mapContainer.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    restoreMatchMedia();
   }
 });

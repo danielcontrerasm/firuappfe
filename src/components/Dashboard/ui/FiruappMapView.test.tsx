@@ -15,8 +15,8 @@ jest.mock("react-leaflet", () => {
     TileLayer: () => null,
     Circle: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
     Polygon: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
-    Marker: ({ icon, children, position }: any) => (
-      <div data-testid="map-marker" data-latitude={position[0]} data-longitude={position[1]}>
+    Marker: ({ icon, children, position, eventHandlers }: any) => (
+      <div data-testid="map-marker" onClick={eventHandlers.click} data-latitude={position[0]} data-longitude={position[1]}>
         <div dangerouslySetInnerHTML={{ __html: icon.options.html }} />
         {children}
       </div>
@@ -93,6 +93,18 @@ test("waits for location data before fitting a new selection", () => {
   expect(fitBounds).toHaveBeenCalledTimes(2);
 });
 
+test("waits for the tapped pet's coordinates when other markers are already visible", () => {
+  const map = { fitBounds: jest.fn(), getZoom: () => 14, getMaxZoom: () => 19, flyTo: jest.fn() };
+  (useMap as jest.Mock).mockReturnValue(map);
+  const props = { selectedPetId: "db-4", selectionKey: "focus-4", focusOnPetTap: true };
+  const { rerender } = render(<CenterMap {...props} markers={[locations[0]]} />);
+  expect(map.fitBounds).not.toHaveBeenCalled();
+  expect(map.flyTo).not.toHaveBeenCalled();
+
+  rerender(<CenterMap {...props} markers={locations} />);
+  expect(map.flyTo).toHaveBeenCalledWith([locations[1].latitude, locations[1].longitude], 15, expect.anything());
+});
+
 describe("GPS connectivity on the map", () => {
   const pets = [
     { id: "db-1", apiId: "1", name: "Peluche", status: "active" as const },
@@ -117,6 +129,33 @@ describe("GPS connectivity on the map", () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test("a mobile marker selects its pet without a Leaflet popup and focuses its coordinates on each tap", async () => {
+    const map = { fitBounds: jest.fn(), getZoom: jest.fn(() => 12), getMaxZoom: () => 19, flyTo: jest.fn() };
+    (useMap as jest.Mock).mockReturnValue(map);
+    const onSelectPet = jest.fn();
+    const { rerender } = render(<FiruappMapView pets={pets} onSelectPet={onSelectPet} />);
+    await screen.findByText("1 pets online");
+    expect(within(markerFor("Rocky")).getByText(/Last seen:/)).toBeInTheDocument();
+
+    const mobileMap = (selectedPetId?: string, mapFocusKey = 0) => (
+      <FiruappMapView pets={pets} onSelectPet={onSelectPet} focusOnPetTap selectedPetId={selectedPetId} mapFocusKey={mapFocusKey} />
+    );
+    rerender(mobileMap());
+    fireEvent.click(markerFor("Rocky"));
+    expect(onSelectPet).toHaveBeenCalledWith("db-4");
+    expect(within(markerFor("Rocky")).queryByText(/Last seen:/)).toBeNull();
+
+    const position = [reports[1].latitude, reports[1].longitude];
+    rerender(mobileMap("db-4", 1));
+    expect(map.flyTo).toHaveBeenLastCalledWith(position, 15, expect.anything());
+    map.getZoom.mockReturnValue(15);
+    rerender(mobileMap("db-4", 2));
+    expect(map.flyTo).toHaveBeenLastCalledWith(position, 16, expect.anything());
+    map.getZoom.mockReturnValue(19);
+    rerender(mobileMap("db-4", 3));
+    expect(map.flyTo).toHaveBeenLastCalledWith(position, 19, expect.anything());
   });
 
   test("retains old positions but excludes them from the online count", async () => {
