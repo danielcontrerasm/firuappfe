@@ -1,11 +1,10 @@
 import React, { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Avatar, Badge, Box, IconButton } from "@mui/material";
+import { Badge, Box, IconButton } from "@mui/material";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import AddIcon from "@mui/icons-material/Add";
 import SearchIcon from "@mui/icons-material/Search";
 import TuneIcon from "@mui/icons-material/Tune";
-import BatteryFullOutlinedIcon from "@mui/icons-material/BatteryFullOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import RouteOutlinedIcon from "@mui/icons-material/RouteOutlined";
@@ -14,12 +13,7 @@ import FiruappMapView from "./ui/FiruappMapView.tsx";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
 import { Pet, PetDataMode } from "./ui/FiruappStyles.ts";
 import DashboardControls, { DashboardControlsProps } from "./ui/DashboardControls.tsx";
-import { usePetImage } from "../../services/usePetImage.ts";
-
-function PetPhoto({ pet }: { pet: Pet }) {
-  const src = usePetImage(pet.apiId || pet.id, pet.imageUrl || pet.avatarUrl);
-  return <Avatar src={src} alt={pet.name} className="firu-pet-photo">{pet.name.charAt(0)}</Avatar>;
-}
+import MobilePetRow, { MobilePetPhoto } from "../Pets/MobilePetRow.tsx";
 
 export default function MobileTrackingDashboard({ pets, selectedPetId, mapFocusKey, onSelect, onLocationsChange, alertCount, city, filters, onFiltersChange, controls, petDataMode }: {
   pets: Pet[];
@@ -37,7 +31,6 @@ export default function MobileTrackingDashboard({ pets, selectedPetId, mapFocusK
   const mapRef = useRef<HTMLDivElement>(null);
   const [showFilters, setShowFilters] = useState(false);
   const onlineCount = pets.filter(pet => pet.gpsOnline).length;
-  const status = (pet: Pet) => pet.status === "lost" ? "Se busca" : pet.gpsOnline ? "En seguimiento" : "Sin conexión";
   const focusPetFromList = (id: string) => {
     onSelect(id);
     mapRef.current?.scrollIntoView({ block: "nearest" });
@@ -55,7 +48,7 @@ export default function MobileTrackingDashboard({ pets, selectedPetId, mapFocusK
       <Box sx={{ px: 2, pb: 1.5 }}><DashboardControls {...controls} /></Box>
       <div className="firu-pet-chips" aria-label="Seleccionar mascota">
         {pets.map(pet => <button key={pet.id} type="button" className={`firu-pet-chip${selectedPetId === pet.id ? " is-selected" : ""}`} aria-pressed={selectedPetId === pet.id} onClick={() => focusPetFromList(pet.id)}>
-          <PetPhoto pet={pet} /><span><strong>{pet.name}</strong><small className={pet.gpsOnline ? "is-online" : ""}><i />{pet.gpsOnline ? "En vivo" : "Sin conexión"}</small></span>
+          <MobilePetPhoto petId={pet.apiId || pet.id} name={pet.name} imageUrl={pet.imageUrl || pet.avatarUrl} /><span><strong>{pet.name}</strong><small className={pet.gpsOnline ? "is-online" : ""}><i />{pet.gpsOnline ? "En vivo" : "Sin conexión"}</small></span>
         </button>)}
         <IconButton component={Link} to="/pets" aria-label="Gestionar mascotas" className="firu-add-pet"><AddIcon /></IconButton>
       </div>
@@ -93,13 +86,18 @@ export default function MobileTrackingDashboard({ pets, selectedPetId, mapFocusK
             <button type="button" className="firu-text-button" onClick={() => onFiltersChange({ city: '', neighborhood: '', ownerName: '', petName: '' })}>Limpiar filtros</button>
           </div>}
           <div className="firu-mobile-pet-list">
-            {pets.map(pet => <button type="button" key={pet.id} className="firu-mobile-pet-row" onClick={() => focusPetFromList(pet.id)}>
-              <PetPhoto pet={pet} />
-              <span className="firu-pet-name"><strong>{pet.name}</strong><small>{pet.breed || pet.race || 'Mascota'}</small></span>
-              <span className={`firu-status-badge ${pet.status === 'lost' ? 'is-lost' : pet.gpsOnline ? 'is-online' : ''}`}><i />{status(pet)}</span>
-              <span className="firu-battery"><BatteryFullOutlinedIcon />{pet.battery == null ? '—' : `${pet.battery}%`}</span>
-              <ChevronRightIcon />
-            </button>)}
+            {pets.map(pet => (
+              <MobilePetRow
+                key={pet.id}
+                petId={pet.apiId || pet.id}
+                name={pet.name}
+                imageUrl={pet.imageUrl || pet.avatarUrl}
+                breed={pet.breed || pet.race}
+                status={pet.status === "lost" ? "lost" : pet.gpsOnline ? "online" : "offline"}
+                battery={pet.battery}
+                onClick={() => focusPetFromList(pet.id)}
+              />
+            ))}
             {!pets.length && <div className="firu-empty-state"><PetsOutlinedIcon /><h2>No hay mascotas para mostrar</h2><p>Agrega una mascota o ajusta los filtros para encontrarla.</p><Link to="/pets">Gestionar mascotas</Link></div>}
           </div>
         </section>

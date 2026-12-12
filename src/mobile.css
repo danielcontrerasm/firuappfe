@@ -251,15 +251,6 @@
 @media (prefers-reduced-motion: reduce) {
   .firu-pet-marker-shell::before, .firu-geofence-alert, .firu-marker-pulse { animation: none !important; }
 }
-@media (max-width: 899.95px) {
-  .firu-managed-pet-list { display: grid; gap: 8px; }
-  .firu-managed-pet-card { border: 1px solid #e2e8ed; border-radius: 18px; box-shadow: 0 5px 15px #10264006; overflow: hidden; }
-  .firu-managed-pet-main { display: flex; align-items: center; gap: 10px; padding: 12px; }
-  .firu-managed-pet-main h2 { margin: 0; color: #102640; font-size: 20px; letter-spacing: -.5px; }
-  .firu-managed-pet-main p { margin: 5px 0 8px; color: #81909e; font-size: 13px; }
-  .firu-managed-pet-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 10px; border-top: 1px solid #edf0f3; }
-  .firu-managed-pet-actions .MuiButton-root { font-weight: 600; font-size: 12px; }
-}
 
 .firu-route-point-marker { background: none; border: 0; }
 .firu-route-point { width: 34px; height: 34px; display: grid; place-items: center; border: 3px solid white; border-radius: 50%; background: #0bb79d; color: white; font: 700 18px/1 Inter, sans-serif; box-shadow: 0 3px 8px #10264032; }

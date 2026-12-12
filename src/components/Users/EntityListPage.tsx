@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Box,
   Typography,
@@ -10,6 +10,7 @@ import {
   TableBody,
   IconButton,
   Button,
+  Menu,
   MenuItem,
   Select,
   InputLabel,
@@ -52,7 +53,10 @@ export interface EntityListPageProps<T> {
   onTemporaryAccess?: (row: T) => void;
 
   pageSize?: number;
-  renderMobileRow?: (row: T) => React.ReactNode;
+  renderMobileRow?: (
+    row: T,
+    actionProps: Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "aria-haspopup" | "aria-expanded">
+  ) => React.ReactNode;
 }
 
 function EntityListPage<T extends { id: string | number }>({
@@ -76,6 +80,17 @@ function EntityListPage<T extends { id: string | number }>({
   const [search, setSearch] = useState("");
   const [filterValue, setFilterValue] = useState<string>("__all__");
   const [page, setPage] = useState(1);
+  const [actionMenu, setActionMenu] = useState<{ row: T; anchor: HTMLButtonElement } | null>(null);
+
+  useEffect(() => {
+    if (!isMobile) setActionMenu(null);
+  }, [isMobile]);
+
+  const runAction = (action: (row: T) => void) => {
+    if (!actionMenu) return;
+    setActionMenu(null);
+    action(actionMenu.row);
+  };
 
   const filteredRows = useMemo(() => {
     let data = [...rows];
@@ -183,94 +198,101 @@ function EntityListPage<T extends { id: string | number }>({
         )}
       </Box>
 
-      {isMobile && renderMobileRow && <div className="firu-managed-pet-list">
-        {pageRows.map(row => <article key={String(row.id)} className="firu-managed-pet-card">
-          {renderMobileRow(row)}
-          <div className="firu-managed-pet-actions">
-            {onShare && <Button size="small" startIcon={<ShareIcon />} onClick={() => onShare(row)}>Compartir</Button>}
-            {onTemporaryAccess && <Button size="small" startIcon={<AccessTimeIcon />} onClick={() => onTemporaryAccess(row)}>Acceso temporal</Button>}
-            <Button size="small" startIcon={<EditIcon />} onClick={() => onEdit?.(row)}>Editar</Button>
-            <Button size="small" color="error" startIcon={<DeleteIcon />} onClick={() => onDelete?.(row)}>Eliminar</Button>
-          </div>
-        </article>)}
-        {!pageRows.length && <p className="firu-empty-state">No hay mascotas para mostrar. Agrega una o ajusta la búsqueda.</p>}
-      </div>}
-      {/* Table */}
-      <Box
-        className="firu-entity-table"
-        style={{ display: isMobile && renderMobileRow ? "none" : undefined }}
-        sx={{
-          borderRadius: 3,
-          overflow: "hidden",
-          bgcolor: "rgba(255,255,255,0.94)",
-          border: "1px solid rgba(226,232,240,0.95)",
-          boxShadow: "0 18px 45px rgba(15,23,42,0.08)",
-        }}
-      >
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              {columns.map((col) => (
-                <TableCell
-                  key={String(col.field)}
-                  sx={{ fontWeight: 600, fontSize: 13, width: col.width }}
-                >
-                  {col.label}
-                </TableCell>
-              ))}
-              <TableCell
-                align="right"
-                sx={{ fontWeight: 600, fontSize: 13, width: 120 }}
-              >
-                Actions
-              </TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {pageRows.length === 0 ? (
+      {isMobile && renderMobileRow ? (
+        <div className="firu-mobile-pet-list">
+          {pageRows.map(row => (
+            <React.Fragment key={row.id}>
+              {renderMobileRow(row, {
+                onClick: event => setActionMenu({ row, anchor: event.currentTarget }),
+                "aria-haspopup": "menu",
+                "aria-expanded": actionMenu?.row.id === row.id,
+              })}
+            </React.Fragment>
+          ))}
+          {!pageRows.length && <p className="firu-empty-state">No hay mascotas para mostrar. Agrega una o ajusta la búsqueda.</p>}
+          <Menu anchorEl={actionMenu?.anchor} open={Boolean(actionMenu)} onClose={() => setActionMenu(null)}>
+            {onEdit && <MenuItem onClick={() => runAction(onEdit)}>Editar</MenuItem>}
+            {onShare && <MenuItem onClick={() => runAction(onShare)}>Compartir</MenuItem>}
+            {onTemporaryAccess && <MenuItem onClick={() => runAction(onTemporaryAccess)}>Acceso temporal</MenuItem>}
+            {onDelete && <MenuItem onClick={() => runAction(onDelete)} sx={{ color: "error.main" }}>Eliminar</MenuItem>}
+          </Menu>
+        </div>
+      ) : (
+        <Box
+          className="firu-entity-table"
+          sx={{
+            borderRadius: 3,
+            overflow: "hidden",
+            bgcolor: "rgba(255,255,255,0.94)",
+            border: "1px solid rgba(226,232,240,0.95)",
+            boxShadow: "0 18px 45px rgba(15,23,42,0.08)",
+          }}
+        >
+          <Table size="small">
+            <TableHead>
               <TableRow>
-                <TableCell colSpan={columns.length + 1} align="center">
-                  <Typography variant="body2" sx={{ py: 3 }}>
-                    No records found.
-                  </Typography>
+                {columns.map((col) => (
+                  <TableCell
+                    key={String(col.field)}
+                    sx={{ fontWeight: 600, fontSize: 13, width: col.width }}
+                  >
+                    {col.label}
+                  </TableCell>
+                ))}
+                <TableCell
+                  align="right"
+                  sx={{ fontWeight: 600, fontSize: 13, width: 120 }}
+                >
+                  Actions
                 </TableCell>
               </TableRow>
-            ) : (
-              pageRows.map((row) => (
-                <TableRow key={String(row.id)} hover>
-                  {columns.map((col) => (
-                    <TableCell key={String(col.field)}>
-                      {col.render
-                        ? col.render(row)
-                        : (row as any)[col.field as string]}
-                    </TableCell>
-                  ))}
-                  <TableCell align="right">
-                    {onShare && <IconButton size="small" onClick={() => onShare(row)} aria-label="Compartir">
-                      <ShareIcon fontSize="small" />
-                    </IconButton>}
-                    {onTemporaryAccess && <IconButton size="small" onClick={() => onTemporaryAccess(row)} aria-label="Acceso temporal">
-                      <AccessTimeIcon fontSize="small" />
-                    </IconButton>}
-                    <IconButton
-                      size="small"
-                      onClick={() => onEdit && onEdit(row)}
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={() => onDelete && onDelete(row)}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
+            </TableHead>
+            <TableBody>
+              {pageRows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={columns.length + 1} align="center">
+                    <Typography variant="body2" sx={{ py: 3 }}>
+                      No records found.
+                    </Typography>
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </Box>
+              ) : (
+                pageRows.map((row) => (
+                  <TableRow key={String(row.id)} hover>
+                    {columns.map((col) => (
+                      <TableCell key={String(col.field)}>
+                        {col.render
+                          ? col.render(row)
+                          : (row as any)[col.field as string]}
+                      </TableCell>
+                    ))}
+                    <TableCell align="right">
+                      {onShare && <IconButton size="small" onClick={() => onShare(row)} aria-label="Compartir">
+                        <ShareIcon fontSize="small" />
+                      </IconButton>}
+                      {onTemporaryAccess && <IconButton size="small" onClick={() => onTemporaryAccess(row)} aria-label="Acceso temporal">
+                        <AccessTimeIcon fontSize="small" />
+                      </IconButton>}
+                      <IconButton
+                        size="small"
+                        onClick={() => onEdit && onEdit(row)}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => onDelete && onDelete(row)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </Box>
+      )}
 
       {/* Pagination */}
       <Box

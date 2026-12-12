@@ -17,7 +17,9 @@ import {
   MenuItem,
   TextField,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
+import MobilePetRow from "../Pets/MobilePetRow.tsx";
 import EntityListPage, { Column } from "./EntityListPage.tsx";
 import { petImageEndpoint, usePetImage } from "../../services/usePetImage.ts";
 import { buildApiUrl, buildAssetUrl } from "../../config/runtime";
@@ -48,6 +50,7 @@ export interface PetRow {
   imageUrl?: string;
   status: PetStatus;
   lastSeen: string;
+  battery?: number;
 }
 
 type SharedPersonDto = {
@@ -179,6 +182,11 @@ const extractPetDtos = (data: any): any[] => {
   return [];
 };
 
+const normalizePetStatus = (status: string): PetStatus => {
+  const normalized = status.toLowerCase();
+  return normalized === "lost" || normalized === "offline" ? normalized : "active";
+};
+
 const mapDtoToPetRow = (dto: any, fallback: PetRow = emptyPetDraft): PetRow => ({
   ...fallback,
   id: String(dto.id ?? fallback.id),
@@ -190,7 +198,8 @@ const mapDtoToPetRow = (dto: any, fallback: PetRow = emptyPetDraft): PetRow => (
   age: dto.age != null ? `${dto.age} years` : fallback.age,
   imei: dto.imei ?? dto.IMEI ?? fallback.imei,
   terminalId: dto.terminalId ?? dto.terminal_id ?? dto.terminalID ?? fallback.terminalId,
-  status: (dto.status ?? fallback.status) as PetStatus,
+  status: normalizePetStatus(dto.status ?? fallback.status),
+  battery: dto.batteryPercent ?? dto.batteryPercentage ?? dto.battery ?? fallback.battery,
   imageUrl: normalizeImageUrl(getPetImageUrl(dto)) ?? petImageEndpoint(dto.id) ?? fallback.imageUrl,
   lastSeen: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString() : fallback.lastSeen,
 });
@@ -269,6 +278,8 @@ const columns: Column<PetRow>[] = [
 
 const PetsListPage: React.FC = () => {
   const [pets, setPets] = useState<PetRow[]>([]);
+  const isMobile = useMediaQuery("(max-width:899.95px)");
+  const [batteryByPetId, setBatteryByPetId] = useState<Record<string, number>>({});
   const [editingPet, setEditingPet] = useState<PetRow | null>(null);
   const [creatingPet, setCreatingPet] = useState<PetRow | null>(null);
   const [newPetImage, setNewPetImage] = useState<File | null>(null);
@@ -339,6 +350,28 @@ const PetsListPage: React.FC = () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isMobile) return;
+    const controller = new AbortController();
+    const token = localStorage.getItem("token");
+
+    axios.get<Array<{ petId: number; batteryPercent?: number }>>(buildApiUrl("/api/pets/locations"), {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted && Array.isArray(data)) {
+        const readings: Record<string, number> = {};
+        for (const { petId, batteryPercent } of data) {
+          if (typeof batteryPercent === "number") readings[petId] = batteryPercent;
+        }
+        setBatteryByPetId(readings);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setBatteryByPetId({});
+    });
+    return () => controller.abort();
+  }, [isMobile]);
 
   const handleSaveEdit = async () => {
     if (!editingPet) return;
@@ -684,7 +717,18 @@ const PetsListPage: React.FC = () => {
         title={loadingPets ? "Mis mascotas · Cargando…" : "Mis mascotas"}
         columns={columns}
         rows={pets}
-        renderMobileRow={row => <div className="firu-managed-pet-main"><AuthenticatedPetAvatar name={row.name} petId={row.id} imageUrl={row.imageUrl} size={58} /><div><h2>{row.name}</h2><p>{row.race || row.type}</p><span className={`firu-status-badge ${row.status === 'lost' ? 'is-lost' : ''}`}>{row.status === 'lost' ? 'Se busca' : row.status === 'offline' ? 'Sin conexión' : 'Registrada'}</span></div></div>}
+        renderMobileRow={(row, actionProps) => (
+          <MobilePetRow
+            petId={row.id}
+            name={row.name}
+            imageUrl={row.imageUrl}
+            breed={row.race || row.type}
+            status={row.status}
+            battery={batteryByPetId[row.id] ?? row.battery}
+            aria-label={`Acciones de ${row.name}`}
+            {...actionProps}
+          />
+        )}
         searchField="name"
         searchPlaceholder="Buscar mascota"
         filterLabel="Estado"
