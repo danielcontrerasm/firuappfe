@@ -1,11 +1,15 @@
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axios from "axios";
 import PetsListPage from "./PetsListPage.tsx";
 
-jest.mock("react-router-dom", () => ({
-  Link: ({ to, children, ...props }: any) => <a href={to} {...props}>{children}</a>,
-}), { virtual: true });
+jest.mock("react-router-dom", () => {
+  const React = require("react");
+  return {
+    Link: React.forwardRef(({ to, children, ...props }: any, ref: any) => <a ref={ref} href={to} {...props}>{children}</a>),
+    useSearchParams: () => React.useState(() => new URLSearchParams(globalThis.location.search)),
+  };
+}, { virtual: true });
 jest.mock("axios", () => ({ get: jest.fn() }));
 jest.mock("../../services/usePetImage.ts", () => ({
   petImageEndpoint: () => undefined,
@@ -43,20 +47,52 @@ test("mobile cards show the latest collar report, link to tracking and keep the 
     expect(screen.getByText("1 en línea")).toBeInTheDocument();
     expect(screen.getByText("1 sin conexión")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver todas en el mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=all");
+    expect(screen.getByRole("link", { name: "Pasear con Milo" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4");
+    fireEvent.click(screen.getByRole("button", { name: "Acceso temporal de Milo" }));
+    const access = await screen.findByRole("dialog");
+    expect(within(access).getByText("Acceso temporal · Milo")).toBeInTheDocument();
+    fireEvent.click(within(access).getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "Filtrar mascotas" }));
     fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "offline" } });
     expect(screen.queryByRole("link", { name: "Ver a Luna en el mapa" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Acciones de Milo" }));
     const menu = within(screen.getByRole("menu"));
-    expect(menu.getByRole("menuitem", { name: "Ver recorrido" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(menu.getByRole("menuitem", { name: "Ver recorrido" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4&view=route");
     expect(menu.getByRole("menuitem", { name: "Ver geocerca" })).toHaveAttribute("href", "/geofence?petId=4");
-    for (const action of ["Editar", "Compartir", "Acceso temporal", "Eliminar"]) {
+    for (const action of ["Editar", "Compartir", "Eliminar"]) {
       expect(menu.getByRole("menuitem", { name: action })).toBeInTheDocument();
     }
     fireEvent.click(menu.getByRole("menuitem", { name: "Editar" }));
     expect(within(await screen.findByRole("dialog")).getByDisplayValue("Milo")).toBeInTheDocument();
   } finally {
     window.matchMedia = previousMatchMedia;
+  }
+});
+
+test("a link from the map opens access for its pet once the directory has loaded", async () => {
+  window.history.replaceState({}, "", "/pets?temporaryAccess=9");
+  (axios.get as jest.Mock).mockResolvedValue({ data: [{ id: 2, name: "Luna" }, { id: 9, name: "Rocky" }] });
+  try {
+    render(<PetsListPage />);
+    expect(within(await screen.findByRole("dialog")).getByText("Acceso temporal · Rocky")).toBeInTheDocument();
+  } finally {
+    window.history.replaceState({}, "", "/");
+  }
+});
+
+test("a guest cannot open the invitation dialog from another owner's pet link", async () => {
+  const claims = btoa(JSON.stringify({ sub: "guest@example.test" }));
+  localStorage.setItem("token", `e30.${claims}.test`);
+  window.history.replaceState({}, "", "/pets?temporaryAccess=9");
+  (axios.get as jest.Mock).mockResolvedValue({ data: [{ id: 9, name: "Rocky", ownerEmail: "owner@example.test" }] });
+  try {
+    render(<PetsListPage />);
+    expect(await screen.findByText(/Esta mascota no está disponible para gestionar accesos temporales/)).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  } finally {
+    localStorage.removeItem("token");
+    window.history.replaceState({}, "", "/");
   }
 });

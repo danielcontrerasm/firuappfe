@@ -27,10 +27,10 @@ export default function MobileRouteHistory({
   pet, pets, onSelectPet, linkedPetId, loadingPets, petLoadError, loadingRoute, map, coords,
   mapStyle, onToggleLayer, demo, reportsUrl, periods, range, setRange, appliedRange,
   onPreset, onApply, onClear, feedback, onExport, exporting, canExport, historyDays,
-  week, weekTotal, loadingWeek,
+  week, weekTotal, loadingWeek, historyNavigation, savedWalks,
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const reports = usePetReports(reportsUrl, Boolean(pet && !demo));
+  const reports = usePetReports(reportsUrl, Boolean(pet && !demo && !savedWalks));
   const report = reports[pet?.id];
   const lastReported = report?.timestamp ?? pet?.reportedAt;
   const now = useGpsStatusTime();
@@ -46,7 +46,7 @@ export default function MobileRouteHistory({
 
   return (
     <main className="firu-trail">
-      <MobileSectionHeader backTo={petMapHref(pet?.id || linkedPetId)} action={
+      <MobileSectionHeader backTo={petMapHref(pet?.id || linkedPetId)} action={!savedWalks &&
         <button type="button" aria-label="Opciones de historial" onClick={() => setOptionsOpen(true)}>
           <TuneRoundedIcon />
         </button>
@@ -71,6 +71,8 @@ export default function MobileRouteHistory({
         </div>
         {pet && <div className="firu-trail-battery"><small>Batería</small><PetBattery value={report?.battery ?? pet.battery} /></div>}
       </header>
+      {historyNavigation}
+      {savedWalks || <>
       <section className="firu-trail-period">
         <h1>{routeTitle}</h1>
         {appliedRange && !preset && <span>
@@ -87,6 +89,7 @@ export default function MobileRouteHistory({
         <div><RouteOutlinedIcon /><span><strong>{loadingRoute ? "…" : `${distanceFormat.format(distance)} km`}</strong>recorridos</span></div>
         <div><LocationOnRoundedIcon /><span><strong>{loadingRoute ? "…" : coords.length}</strong>posiciones</span></div>
       </div>
+      </>}
       <MobileNavigation petId={pet?.id} />
       <Dialog open={optionsOpen} onClose={() => setOptionsOpen(false)} fullWidth maxWidth="xs" aria-labelledby="trail-options-title">
         <DialogTitle id="trail-options-title" className="firu-trail-dialog-title">

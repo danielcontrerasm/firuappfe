@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import DirectionsWalkRoundedIcon from "@mui/icons-material/DirectionsWalkRounded";
+import MapOutlinedIcon from "@mui/icons-material/MapOutlined";
 import StopRoundedIcon from "@mui/icons-material/StopRounded";
 import { getStoredAuthToken } from "../../services/auth.ts";
 import { changePetWalk, getCurrentPetWalk, PetWalkState } from "../../services/petWalks.ts";
+import { petWalkHistoryHref, petWalkHref } from "../Pets/petTrackingLinks.ts";
 import "./petWalkAction.css";
 
 type Props = {
@@ -12,15 +15,15 @@ type Props = {
   onWalkChange?: () => void;
 };
 
-const accessDenied = (error: any) => [401, 403, 404].includes(error?.response?.status);
+const accessDenied = (error: any) => [401, 403].includes(error?.response?.status);
 const timeFormat = new Intl.DateTimeFormat("es-CO", { hour: "numeric", minute: "2-digit" });
 
 function WalkControl({ petId, petName, token, showUnavailable, onWalkChange }: Props & { token: string }) {
+  const navigate = useNavigate();
   const [walk, setWalk] = useState<PetWalkState | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [finished, setFinished] = useState(false);
   const reading = useRef<AbortController | null>(null);
   const writing = useRef(false);
   const mounted = useRef(false);
@@ -70,7 +73,11 @@ function WalkControl({ petId, petName, token, showUnavailable, onWalkChange }: P
       const updated = await changePetWalk(petId, token, walk.walkId);
       if (!mounted.current) return;
       setWalk(updated);
-      setFinished(updated.walkId === null);
+      if (walk.walkId !== null) {
+        navigate(petWalkHistoryHref(petId), { state: { completedPetWalk: walk.walkId } });
+      } else if (updated.walkId !== null && updated.directWalk !== false) {
+        navigate(petWalkHref(petId, updated.walkId));
+      }
     } catch (failure) {
       if (!mounted.current) return;
       setUnavailable(accessDenied(failure));
@@ -95,13 +102,20 @@ function WalkControl({ petId, petName, token, showUnavailable, onWalkChange }: P
     <span role="alert" className="firu-walk-note">{error}</span>
     <button type="button" className="firu-walk-action" onClick={refresh}>Volver a consultar</button>
   </div>;
-  if (!walk) return null;
+  if (!walk) return <div className="firu-pet-walk">
+    <button type="button" className="firu-walk-action" disabled aria-busy="true">
+      <DirectionsWalkRoundedIcon />Consultando paseo…
+    </button>
+  </div>;
 
   const active = walk.walkId !== null;
   const started = walk.startedAt ? Date.parse(walk.startedAt) : NaN;
-  const status = active ? `Paseo en curso${Number.isFinite(started) ? ` desde las ${timeFormat.format(started)}` : ""}` : finished ? "Paseo finalizado" : "";
+  const status = active ? `Paseo en curso${Number.isFinite(started) ? ` desde las ${timeFormat.format(started)}` : ""}` : "";
   return <div className="firu-pet-walk">
     {status && <span className="firu-walk-note" role="status">{status}</span>}
+    {walk.walkId !== null && walk.directWalk !== false && <Link className="firu-walk-resume" to={petWalkHref(petId, walk.walkId)}>
+      <MapOutlinedIcon />Ver paseo en vivo
+    </Link>}
     {(!active || walk.canFinish) && <button type="button" className="firu-walk-action"
       onClick={change} disabled={saving} aria-busy={saving}>
       {active ? <StopRoundedIcon /> : <DirectionsWalkRoundedIcon />}

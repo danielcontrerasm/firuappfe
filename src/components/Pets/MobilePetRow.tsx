@@ -6,7 +6,7 @@ import RadarOutlinedIcon from "@mui/icons-material/RadarOutlined";
 import BatteryFullOutlinedIcon from "@mui/icons-material/BatteryFullOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { usePetImage } from "../../services/usePetImage.ts";
-import { petSectionHref } from "./petTrackingLinks.ts";
+import { petRouteHref, petSectionHref } from "./petTrackingLinks.ts";
 
 interface PetPhotoProps {
   petId: string;
@@ -43,7 +43,7 @@ export default function MobilePetRow({ petId, name, imageUrl, breed, status, bat
         <ChevronRightIcon />
       </button>
       <div className="firu-pet-links">
-        <Link to={petSectionHref("/routes/recent", petId)} aria-label={`Ver recorrido de ${name}`}><RouteOutlinedIcon />Ver recorrido</Link>
+        <Link to={petRouteHref(petId)} aria-label={`Ver recorrido de ${name}`}><RouteOutlinedIcon />Ver recorrido</Link>
         <Link to={petSectionHref("/geofence", petId)} aria-label={`Ver geocerca de ${name}`}><RadarOutlinedIcon />Ver geocerca</Link>
       </div>
     </div>

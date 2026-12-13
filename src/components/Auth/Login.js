@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import axios from "axios";
+import { useLocation } from "react-router-dom";
 import {
   Box,
   Button,
@@ -23,10 +24,12 @@ import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import FiruBrand from "../Dashboard/ui/FiruBrand.tsx";
 import { buildApiUrl } from "../../config/runtime";
+import { petRouteHref, petWalkHref } from "../Pets/petTrackingLinks.ts";
 import "./Login.css";
 
 const Login = () => {
   const isMobile = useMediaQuery("(max-width:899.95px)");
+  const { state } = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -44,7 +47,13 @@ const Login = () => {
       });
       localStorage.setItem("token", res.data.token);
       sessionStorage.setItem("firuapp-guide-pending", "true");
-      window.location.href = "/owner-dashboard";
+      let destination = "/owner-dashboard";
+      if (typeof state?.routePet === "string" && state.routePet) {
+        destination = Number.isSafeInteger(state.walkId) && state.walkId > 0
+          ? petWalkHref(state.routePet, state.walkId)
+          : petRouteHref(state.routePet, state.routeDate);
+      }
+      window.location.href = destination;
     } catch (error) {
       setError("No pudimos iniciar sesión. Revisa tus datos e inténtalo de nuevo.");
     } finally {

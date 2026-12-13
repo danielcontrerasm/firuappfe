@@ -16,6 +16,8 @@ jest.mock("@stomp/stompjs", () => ({
 jest.mock("./ui/FiruappSidebar.tsx", () => () => null);
 jest.mock("./ui/FiruappPetList.tsx", () => () => null);
 jest.mock("./ui/FiruappMapView.tsx", () => ({ __esModule: true, default: jest.fn() }));
+jest.mock("./MobileRouteScreen.tsx", () => ({ selectedPet }: { selectedPet: { name: string } }) =>
+  <h1>Recorrido de {selectedPet.name}</h1>);
 jest.mock("../Walks/PetWalkAction.tsx", () => ({ petId, petName }: { petId: string; petName: string }) =>
   <button data-pet-id={petId}>Comenzar paseo con {petName}</button>);
 jest.mock("../../services/usePetImage.ts", () => ({ usePetImage: () => undefined }));
@@ -236,7 +238,7 @@ test("keeps demo and map options available from the mobile list filters", async 
     await screen.findByRole("heading", { name: "Mis mascotas (4)" });
     const list = within(screen.getByRole("region", { name: "Mis mascotas" }));
     expect(list.getByRole("button", { name: /Bella \(Demo\)/ })).toBeInTheDocument();
-    expect(list.getByRole("link", { name: "Ver recorrido de Bella (Demo)" })).toHaveAttribute("href", "/routes/recent?petId=mock-2");
+    expect(list.getByRole("link", { name: "Ver recorrido de Bella (Demo)" })).toHaveAttribute("href", "/owner-dashboard?pet=mock-2&view=route");
     expect(list.getByRole("link", { name: "Ver geocerca de Bella (Demo)" })).toHaveAttribute("href", "/geofence?petId=mock-2");
     fireEvent.click(controls.getByRole("button", { name: "Geofences" }));
     fireEvent.click(controls.getByRole("button", { name: "Maps" }));
@@ -268,15 +270,27 @@ test("switches between last-known and live locations, trails, and all pets on mo
     expect(screen.getByRole("heading", { name: "Rocky" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
     expect(screen.getByRole("link", { name: "Zona segura" })).toHaveAttribute("href", "/geofence?petId=4");
-    fireEvent.click(screen.getByRole("button", { name: "Recorrido" }));
-    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({ selectedPetId: "db-4", showTrail: true });
+    expect(screen.getByRole("link", { name: "Recorrido" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4&view=route");
     fireEvent.click(picker.getByRole("button", { name: "Todas" }));
     expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({ petDetail: false, showTrail: false });
     const list = within(screen.getByRole("region", { name: "Mis mascotas" }));
-    expect(list.getByRole("link", { name: "Ver recorrido de Rocky" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(list.getByRole("link", { name: "Ver recorrido de Rocky" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4&view=route");
     expect(list.getByRole("link", { name: "Ver geocerca de Rocky" })).toHaveAttribute("href", "/geofence?petId=4");
   } finally {
     restoreMatchMedia();
+  }
+});
+
+test("opens the selected pet's route from a shared mobile link", async () => {
+  const restoreViewport = mockMobileViewport();
+  const previousUrl = window.location.href;
+  try {
+    window.history.replaceState(null, "", "/owner-dashboard?pet=db-4&view=route&date=2026-11-01");
+    render(<FiruappDashboard />);
+    expect(await screen.findByRole("heading", { name: "Recorrido de Rocky" })).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+    restoreViewport();
   }
 });
 

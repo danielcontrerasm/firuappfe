@@ -1,7 +1,7 @@
 // pages/FiruappDashboard.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
 import FiruappMapView from "./ui/FiruappMapView.tsx";
 import PetWalkAction from "../Walks/PetWalkAction.tsx";
@@ -447,6 +447,9 @@ const DashboardGuideOverlay = ({
 
 const FiruappDashboard: React.FC = () => {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const query = new URLSearchParams(search);
+  const routeRequested = query.get("view") === "route" || query.has("walk");
   const now = useGpsStatusTime();
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const [serverIsAdmin, setServerIsAdmin] = useState(false);
@@ -891,7 +894,7 @@ const FiruappDashboard: React.FC = () => {
     };
   }, [currentGuideStep, guideOpen, refreshGuideSpotlight]);
 
-  if (isMobile) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
+  if (isMobile || routeRequested) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
     pets={filteredDashboardPets}
     onLocationsChange={handleLocationsChange}
     locations={latestLocationByPetId}

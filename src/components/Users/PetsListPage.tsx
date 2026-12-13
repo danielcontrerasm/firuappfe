@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
+import { useSearchParams } from "react-router-dom";
 import {
   Avatar,
   Alert,
@@ -282,7 +283,10 @@ const PetsListPage: React.FC = () => {
   const [shareSaving, setShareSaving] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<{ severity: "success" | "error"; message: string } | null>(null);
   const [petFeedback, setPetFeedback] = useState<{ severity: "success" | "error"; message: string } | null>(null);
-  const [temporaryAccessPet, setTemporaryAccessPet] = useState<PetRow | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAccessId = searchParams.get("temporaryAccess");
+  const temporaryAccessPet = pets.find(pet => pet.id === requestedAccessId);
+  const temporaryAccessId = temporaryAccessPet?.id;
   const [temporaryAccesses, setTemporaryAccesses] = useState<TemporaryAccessDto[]>([]);
   const [temporaryAccessForm, setTemporaryAccessForm] = useState<TemporaryAccessForm>(createTemporaryAccessForm);
   const [temporaryAccessLoading, setTemporaryAccessLoading] = useState(false);
@@ -316,7 +320,7 @@ const PetsListPage: React.FC = () => {
         const petDtos = extractPetDtos(response.data);
 
         if (!cancelled) {
-          setPets(petDtos.filter((dto: any) => isOwnedByCurrentUser(dto)).map((dto: any) => mapDtoToPetRow(dto)));
+          setPets(petDtos.filter((dto: any) => isAdmin || isOwnedByCurrentUser(dto)).map((dto: any) => mapDtoToPetRow(dto)));
         }
       } catch (error) {
         console.error("Error fetching pets:", error);
@@ -336,7 +340,7 @@ const PetsListPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAdmin]);
 
   const handleSaveEdit = async () => {
     if (!editingPet) return;
@@ -497,30 +501,38 @@ const PetsListPage: React.FC = () => {
     }
   };
 
-  const handleOpenTemporaryAccess = async (pet: PetRow) => {
-    setTemporaryAccessPet(pet);
+  const handleOpenTemporaryAccess = (pet: PetRow) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("temporaryAccess", pet.id);
+    setSearchParams(next);
+  };
+
+  useEffect(() => {
+    if (!temporaryAccessId) return;
     setTemporaryAccessForm(createTemporaryAccessForm());
     setTemporaryAccessFeedback(null);
     setTemporaryAccesses([]);
-
-    if (!canUseCaregiverAccess && !isAdmin) return;
-
-    setTemporaryAccessLoading(true);
-    try {
-      const accesses = await listTemporaryAccess(pet.id);
-      setTemporaryAccesses(accesses.map((access, index) => mapTemporaryAccess(access, `${pet.id}-${index}`)));
-    } catch (error) {
-      console.error("Error loading temporary pet access:", error);
-      setTemporaryAccessFeedback({ severity: "error", message: getApiErrorMessage(error, "No se pudieron cargar los accesos temporales.") });
-    } finally {
+    if (!canUseCaregiverAccess && !isAdmin) {
       setTemporaryAccessLoading(false);
+      return;
     }
-  };
+    let cancelled = false;
+    setTemporaryAccessLoading(true);
+    listTemporaryAccess(temporaryAccessId).then(accesses => {
+      if (!cancelled) setTemporaryAccesses(accesses.map((access, index) => mapTemporaryAccess(access, `${temporaryAccessId}-${index}`)));
+    }).catch(error => {
+      if (!cancelled) setTemporaryAccessFeedback({ severity: "error", message: getApiErrorMessage(error, "No se pudieron cargar los accesos temporales.") });
+    }).finally(() => {
+      if (!cancelled) setTemporaryAccessLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [temporaryAccessId, canUseCaregiverAccess, isAdmin]);
 
   const handleCloseTemporaryAccess = () => {
     if (temporaryAccessSaving) return;
-    setTemporaryAccessPet(null);
-    setTemporaryAccessFeedback(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete("temporaryAccess");
+    setSearchParams(next, { replace: true });
   };
 
   const handleTemporaryPermissionChange = (permission: TemporaryAccessPermission, checked: boolean) => {
@@ -689,6 +701,7 @@ const PetsListPage: React.FC = () => {
 
   return (
     <>
+      {requestedAccessId && !loadingPets && !temporaryAccessPet && <Alert severity="info" onClose={handleCloseTemporaryAccess}>Esta mascota no está disponible para gestionar accesos temporales.</Alert>}
       {petFeedback && <Alert severity={petFeedback.severity} sx={{ mb: 1.5 }} onClose={() => setPetFeedback(null)}>{petFeedback.message}</Alert>}
       {isMobile ? <MobilePetsDirectory rows={pets} loading={loadingPets} {...petActions} /> : <EntityListPage<PetRow>
         title={loadingPets ? "Mis mascotas · Cargando…" : "Mis mascotas"}

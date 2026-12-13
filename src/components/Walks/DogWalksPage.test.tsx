@@ -3,6 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import axios from "axios";
 import DogWalksPage from "./DogWalksPage.tsx";
 
+const mockNavigate = jest.fn();
+jest.mock("react-router-dom", () => ({
+  useNavigate: () => mockNavigate,
+  Link: ({ to, children }: any) => <a href={to}>{children}</a>,
+}), { virtual: true });
 jest.mock("axios", () => Object.assign(jest.fn(), { get: jest.fn(), post: jest.fn() }));
 jest.mock("react-leaflet", () => ({}));
 
@@ -25,6 +30,7 @@ test("a basic account can select its temporarily accessible pet and start the wa
     fireEvent.click(await screen.findByRole("button", { name: "Comenzar paseo" }));
 
     expect(await screen.findByRole("button", { name: "Finalizar paseo" })).toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith("/owner-dashboard?pet=db-8&walk=100");
     expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/pets\/8\/walks\/start$/), null,
       expect.objectContaining({ headers: { Authorization: `Bearer ${token}` } }));
     expect(screen.queryByText("Paseadores disponibles")).not.toBeInTheDocument();

@@ -1,0 +1,23 @@
+.firu-walk-route .firu-route-surface { background: #eaf2ee; }
+.firu-walk-route-empty {
+  position: absolute; z-index: 1; left: 50%; top: 55%; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px);
+  padding: 10px 14px; border-radius: 14px; background: white; color: #31554d;
+  box-shadow: 0 2px 12px #173a3624; text-align: center; font-size: 14px; pointer-events: none;
+}
+.firu-walk-route-empty svg { font-size: 22px; flex-shrink: 0; }
+.firu-walk-route .firu-route-pet { cursor: default; }
+.firu-walk-route-clock, .firu-walk-route-gps { margin: 4px 0 0; line-height: 1.45; font-size: 14px; color: #526579; }
+.firu-walk-route-clock time { font-weight: 600; }
+.firu-walk-route .firu-route-stats { margin-block: 16px; }
+.firu-walk-route .firu-route-stats dd { font-variant-numeric: tabular-nums; }
+.firu-walk-route-finish {
+  width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; border-radius: 14px; background: #007c6f; color: white; cursor: pointer;
+  font: inherit; font-size: 17px; font-weight: 700;
+}
+.firu-walk-route-finish:hover { background: #00695e; }
+.firu-walk-route-finish:disabled { opacity: .65; cursor: wait; }
+@media (min-width: 900px) {
+  .firu-walk-route .firu-route-sheet { align-self: center; width: min(650px, 95%); border: 1px solid #d4e3db; }
+}

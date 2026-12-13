@@ -94,7 +94,22 @@
 .firu-fix-info svg { font-size: 17px; flex-shrink: 0; }
 .firu-fix-age i { display: inline-block; width: 11px; height: 11px; margin: 0 3px; border-radius: 50%; background: #16a73b; }
 .firu-location-actions { display: grid; grid-template-columns: minmax(0, 1fr) 61px; gap: 9px; }
-.firu-sheet-walk-action:not(:empty) { display: grid; margin-top: 8px; }
+.firu-sheet-walk-action:not(:empty) {
+  display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column;
+  align-items: start; gap: 8px; margin: 0 0 8px;
+}
+.firu-sheet-walk-action button.firu-walk-action, .firu-sheet-access {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 46px; padding: 7px 8px; border-radius: 13px; font: inherit;
+  font-size: clamp(13px, 3.6vw, 16px); font-weight: 720; line-height: 1.15; text-align: center;
+}
+.firu-sheet-walk-action button.firu-walk-action { background: #007e71; border-color: #007e71; color: white; }
+.firu-sheet-walk-action button.firu-walk-action:hover { background: #00675d; }
+.firu-sheet-access { background: #e6f5f1; color: #006c62; border: 1px solid #a5d8ce; text-decoration: none; box-sizing: border-box; }
+.firu-sheet-access:hover { background: #d1ede6; }
+.firu-sheet-access:focus-visible { outline: 2px solid #007468; outline-offset: 2px; }
+.firu-sheet-access svg { width: 20px; height: 20px; flex-shrink: 0; }
+.firu-location-sheet:has(.firu-pet-walk) .firu-directions { background: #edf4f5; color: #153f4c; font-size: 16px; }
 .firu-directions, .firu-share-location {
   display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 48px;
   text-decoration: none; border: 0; border-radius: 15px; cursor: pointer;

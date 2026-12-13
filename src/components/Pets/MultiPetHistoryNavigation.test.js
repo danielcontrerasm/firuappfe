@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import MultiPetRouteView from "./MultiPetRouteView";
@@ -77,4 +77,55 @@ test("opens the linked GPS-only pet using the owner's latest matching fix", asyn
   expect(screen.getByRole("link", { name: "Volver al mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=db-8");
   const requestedRoutes = axios.get.mock.calls.map(([url]) => new URL(url).pathname).filter(path => path.endsWith("/route/range"));
   expect(requestedRoutes).toEqual(["/api/pets/8/route/range"]);
+});
+
+const finishedWalk = {
+  walkId: 55, petId: 4, status: "COMPLETED",
+  startedAt: "2026-12-13T13:00:00Z", completedAt: "2026-12-13T13:18:00Z",
+};
+const authorizeGuest = () => localStorage.setItem("token", `header.${window.btoa(JSON.stringify({ id: 71 }))}.signature`);
+const linkedPets = [{ id: 4, ownerId: 11, name: "Rocky" }, { id: 7, ownerId: 71, name: "Luna" }];
+
+test.each(["móvil", "escritorio"])("opens the finished shared pet's walk in the history on %s", async viewport => {
+  authorizeGuest();
+  if (viewport === "escritorio") window.matchMedia = query => ({
+    matches: false, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn(),
+  });
+  axios.get.mockImplementation(async url => ({
+    data: url.endsWith("/api/pets") ? linkedPets : url.endsWith("/4/walks/history") ? [finishedWalk] : [],
+  }));
+  render(<MemoryRouter initialEntries={[{
+    pathname: "/routes/recent", search: "?petId=4&tab=walks", state: { completedPetWalk: 55 },
+  }]}><MultiPetRouteView /></MemoryRouter>);
+  const link = await screen.findByRole("link", { name: /Ver paseo de Rocky/ });
+  expect(link).toHaveAttribute("href", "/owner-dashboard?pet=db-4&walk=55");
+  expect(screen.getByText("Paseo guardado en el historial de Rocky.")).toBeVisible();
+  expect(screen.getByText("18 min")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Paseos guardados" })).toHaveAttribute("aria-current", "page");
+  expect(axios.get.mock.calls.map(([url]) => url).some(url => url.includes("/route/range"))).toBe(false);
+  fireEvent.change(screen.getByRole("combobox", { name: "Mascota del historial" }), { target: { value: "7" } });
+  expect(await screen.findByText("Todavía no hay paseos guardados de Luna.")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Ver paseo de Rocky/ })).toBeNull();
+});
+
+test("a refused history permission clears stale data and preserves the finish confirmation", async () => {
+  authorizeGuest();
+  let canRead = true;
+  axios.get.mockImplementation(async url => {
+    if (url.endsWith("/api/pets")) return { data: linkedPets };
+    if (url.endsWith("/walks/history")) {
+      if (!canRead) throw Object.assign(new Error("forbidden"), { response: { status: 403 } });
+      return { data: [finishedWalk] };
+    }
+    return { data: [] };
+  });
+  render(<MemoryRouter initialEntries={[{
+    pathname: "/routes/recent", search: "?petId=4&tab=walks", state: { completedPetWalk: 55 },
+  }]}><MultiPetRouteView /></MemoryRouter>);
+  await screen.findByRole("link", { name: /Ver paseo de Rocky/ });
+  canRead = false;
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Tu permiso no permite consultar el historial de esta mascota.");
+  expect(screen.queryByRole("link", { name: /Ver paseo de Rocky/ })).toBeNull();
+  expect(screen.getByText("Paseo guardado en el historial de Rocky.")).toBeVisible();
 });

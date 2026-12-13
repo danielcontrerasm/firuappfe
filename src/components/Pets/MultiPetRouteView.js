@@ -7,9 +7,10 @@ import { CenterRouteMap, normalizeRouteLocations } from "./routeMapUtils";
 import FiruappPetsList from "../Dashboard/ui/FiruappPetList.tsx";
 import "./routeMapStyles.css";
 import MapControls from "./MapControls.tsx";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import MobileTrailMarkers from "./MobileTrailMarkers";
 import MobileRouteHistory from "./MobileRouteHistory";
+import { HistoryNavigation, PetWalkHistory } from "./PetWalkHistory.tsx";
 import { demoPets } from "../Dashboard/ui/dashboardDemoData.ts";
 import { buildApiUrl } from "../../config/runtime";
 import { isOwnedByCurrentUser } from "../../services/auth.ts";
@@ -175,6 +176,8 @@ const createRoutePointIcon = (index) => L.divIcon({
 const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   const mobile = useMediaQuery("(max-width:899.95px)");
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation();
+  const showWalks = searchParams.get("tab") === "walks";
   const linkedPetId = searchParams.get("petId");
   const demoPet = mobile ? demoPets.find(pet => pet.id === linkedPetId) : undefined;
   const [routePets, setRoutePets] = useState([]);
@@ -194,7 +197,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   const activeMapStyle = mapStyles[mapStyle];
 
   const directoryPet = routePets.find(pet => pet.id === linkedPetId);
-  const fallback = useMapPetFallback(linkedPetId, mobile && !demoPet && !loadingPets && !directoryPet, `${apiBaseUrl}/locations`);
+  const fallback = useMapPetFallback(linkedPetId, (mobile || showWalks) && !demoPet && !loadingPets && !directoryPet, `${apiBaseUrl}/locations`);
   const mapPet = useMemo(() => fallback.pet && mapDtoToRoutePet(fallback.pet), [fallback.pet]);
   const selectedPet = demoPet || directoryPet || mapPet;
   const extraPet = demoPet || mapPet;
@@ -219,7 +222,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
         });
         const petDtos = extractPetDtos(response.data);
         const databasePets = Array.isArray(petDtos)
-          ? petDtos.filter((pet) => isOwnedByCurrentUser(pet)).map(mapDtoToRoutePet)
+          ? petDtos.filter((pet) => pet?.id != null && (token || isOwnedByCurrentUser(pet))).map(mapDtoToRoutePet)
           : [];
 
         if (!cancelled) {
@@ -246,6 +249,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   }, [apiBaseUrl]);
 
   useEffect(() => {
+    if (showWalks) return;
     if (!selectedPetId || demoPet) {
       setRoutePoints([]);
       setLoadingRoute(false);
@@ -309,9 +313,10 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, appliedRouteRange, demoPet, mobile, selectedPet?.name, selectedPetId]);
+  }, [apiBaseUrl, appliedRouteRange, demoPet, mobile, selectedPet?.name, selectedPetId, showWalks]);
 
   useEffect(() => {
+    if (showWalks) return;
     if (!selectedPetId || demoPet) {
       setLoadingWalkDistance(false);
       setWalkDistanceWeek(normalizeWalkDistanceWeek([]));
@@ -348,7 +353,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, demoPet, selectedPetId]);
+  }, [apiBaseUrl, demoPet, selectedPetId, showWalks]);
 
   const weeklyWalkDistanceTotal = useMemo(
     () => walkDistanceWeek.reduce((total, day) => total + day.distanceKm, 0),
@@ -489,9 +494,14 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     </MapContainer>
   );
 
+  const historyNavigation = <HistoryNavigation walks={showWalks} />;
+  const savedWalks = showWalks && <PetWalkHistory pet={selectedPet} loadingPets={loadingPets || fallback.loading}
+    unavailable={Boolean(linkedPetId)} petLoadError={petLoadError || fallback.error} justCompleted={Boolean(state?.completedPetWalk)} />;
+
   if (mobile) {
     return (
       <MobileRouteHistory
+        historyNavigation={historyNavigation} savedWalks={savedWalks}
         pet={selectedPet} pets={extraPet ? [extraPet, ...routePets] : routePets} onSelectPet={selectPet}
         linkedPetId={linkedPetId} loadingPets={loadingPets || fallback.loading} petLoadError={petLoadError || fallback.error} loadingRoute={loadingRoute} map={routeMap} coords={routeCoords}
         mapStyle={mapStyle} onToggleLayer={() => setMapStyle(current => current === "clean" ? "natural" : "clean")}
@@ -505,6 +515,18 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     );
   }
 
+  if (showWalks) return <main className="firu-route-page firu-history-page">
+    <header className="firu-route-header"><h2>Historial de paseos</h2></header>
+    {historyNavigation}
+    <label className="firu-walk-history-picker">Mascota del historial
+      <select value={selectedPetId || ""} onChange={event => selectPet(event.target.value)} disabled={!routePets.length && !extraPet}>
+        {!selectedPet && <option value="">Seleccionar mascota</option>}
+        {(extraPet ? [extraPet, ...routePets] : routePets).map(pet => <option key={pet.id} value={pet.id}>{pet.name}</option>)}
+      </select>
+    </label>
+    {savedWalks}
+  </main>;
+
   return (
     <div className="firu-route-page firu-history-page">
       <div className="firu-route-header">
@@ -514,6 +536,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
         </p>
       </div>
 
+      {historyNavigation}
       <Alert severity={canExportReports ? "success" : "info"} sx={{ mb: 1.5 }}>
         {isAdmin
           ? "Administrador: historial y exportaciones sin límite de plan."

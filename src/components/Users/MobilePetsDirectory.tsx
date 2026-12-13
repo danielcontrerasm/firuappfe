@@ -7,6 +7,9 @@ import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import AddIcon from "@mui/icons-material/Add";
 import MapOutlinedIcon from "@mui/icons-material/MapOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import DirectionsWalkRoundedIcon from "@mui/icons-material/DirectionsWalkRounded";
+import PersonAddAltOutlinedIcon from "@mui/icons-material/PersonAddAltOutlined";
+import { petMapHref, petRouteHref } from "../Pets/petTrackingLinks.ts";
 import { MobilePetPhoto } from "../Pets/MobilePetRow.tsx";
 import { formatReportAge, PetBattery, PetStatusBadge } from "../Pets/mobilePetTelemetry.tsx";
 import { isGpsOnline, useGpsStatusTime } from "../Dashboard/ui/petConnectivity.ts";
@@ -75,7 +78,7 @@ export default function MobilePetsDirectory({ rows, loading, onCreate, onEdit, o
         <ul className="firu-directory-list" aria-label="Mis mascotas">
           {filtered.map(({ pet, online, lost, zone, age, battery }) => (
             <li key={pet.id} className="firu-directory-card">
-              <Link className="firu-directory-open" to={`/owner-dashboard?pet=${encodeURIComponent(`db-${pet.id}`)}`} aria-label={`Ver a ${pet.name} en el mapa`}>
+              <Link className="firu-directory-open" to={petMapHref(pet.id)} aria-label={`Ver a ${pet.name} en el mapa`}>
                 <MobilePetPhoto petId={pet.id} name={pet.name} imageUrl={pet.imageUrl} />
                 <span className="firu-directory-card-content">
                   <strong>{pet.name}</strong>
@@ -85,7 +88,13 @@ export default function MobilePetsDirectory({ rows, loading, onCreate, onEdit, o
                 <PetBattery value={battery} />
                 <ChevronRightIcon className="firu-directory-arrow" />
               </Link>
-              <button type="button" className="firu-directory-more" aria-haspopup="menu" aria-expanded={menu?.pet.id === pet.id} aria-label={`Acciones de ${pet.name}`} onClick={event => setMenu({ pet, anchor: event.currentTarget })}><MoreHorizIcon /></button>
+              <div className="firu-directory-actions">
+                <Link to={petMapHref(pet.id)} aria-label={`Pasear con ${pet.name}`}><DirectionsWalkRoundedIcon />Pasear</Link>
+                <button type="button" aria-label={`Acceso temporal de ${pet.name}`} onClick={() => onTemporaryAccess(pet)}>
+                  <PersonAddAltOutlinedIcon />Acceso temporal
+                </button>
+                <button type="button" className="firu-directory-more" aria-haspopup="menu" aria-expanded={menu?.pet.id === pet.id} aria-label={`Acciones de ${pet.name}`} onClick={event => setMenu({ pet, anchor: event.currentTarget })}><MoreHorizIcon /></button>
+              </div>
             </li>
           ))}
         </ul>
@@ -97,12 +106,11 @@ export default function MobilePetsDirectory({ rows, loading, onCreate, onEdit, o
       </div>
       <Menu open={Boolean(menu)} anchorEl={menu?.anchor} onClose={() => setMenu(null)}>
         {menu && [
-          <MenuItem key="route" component={Link} to={`/routes/recent?petId=${encodeURIComponent(menu.pet.id)}`}>Ver recorrido</MenuItem>,
+          <MenuItem key="route" component={Link} to={petRouteHref(menu.pet.id)}>Ver recorrido</MenuItem>,
           <MenuItem key="zone" component={Link} to={`/geofence?petId=${encodeURIComponent(menu.pet.id)}`}>Ver geocerca</MenuItem>,
         ]}
         <MenuItem onClick={() => runAction(onEdit)}>Editar</MenuItem>
         <MenuItem onClick={() => runAction(onShare)}>Compartir</MenuItem>
-        <MenuItem onClick={() => runAction(onTemporaryAccess)}>Acceso temporal</MenuItem>
         <MenuItem onClick={() => runAction(onDelete)} sx={{ color: "error.main" }}>Eliminar</MenuItem>
       </Menu>
     </main>

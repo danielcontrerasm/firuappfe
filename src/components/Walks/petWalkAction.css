@@ -1,4 +1,6 @@
 .firu-pet-walk { display: grid; gap: 5px; min-width: 0; }
+.firu-walk-resume { display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 44px; border-radius: 13px; background: #007e71; color: white; font-weight: 700; text-decoration: none; }
+.firu-walk-resume svg { width: 20px; }
 .firu-walk-note { margin: 0; color: #405666; font-size: .85rem; line-height: 1.35; }
 button.firu-walk-action {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;

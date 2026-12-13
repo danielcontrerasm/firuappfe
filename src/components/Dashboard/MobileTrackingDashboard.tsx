@@ -7,6 +7,7 @@ import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import NearMeRoundedIcon from "@mui/icons-material/NearMeRounded";
 import NotificationsNoneRoundedIcon from "@mui/icons-material/NotificationsNoneRounded";
 import PersonOutlineRoundedIcon from "@mui/icons-material/PersonOutlineRounded";
+import PersonAddAltOutlinedIcon from "@mui/icons-material/PersonAddAltOutlined";
 import PetsRoundedIcon from "@mui/icons-material/PetsRounded";
 import RouteOutlinedIcon from "@mui/icons-material/RouteOutlined";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
@@ -19,17 +20,19 @@ import type { Pet, PetDataMode } from "./ui/FiruappStyles.ts";
 import type { DashboardPetLocation } from "./FiruappDashboard.tsx";
 import MobilePetRow, { MobilePetPhoto } from "../Pets/MobilePetRow.tsx";
 import { PetStatusBadge, PetBattery, formatReportAge } from "../Pets/mobilePetTelemetry.tsx";
-import { petSectionHref } from "../Pets/petTrackingLinks.ts";
+import { petRouteHref, petSectionHref } from "../Pets/petTrackingLinks.ts";
+import { getStoredAuthToken } from "../../services/auth.ts";
 import PetWalkAction from "../Walks/PetWalkAction.tsx";
 import "./mobileTracking.css";
 
+const MobileRouteScreen = React.lazy(() => import("./MobileRouteScreen.tsx"));
+const PetWalkRouteScreen = React.lazy(() => import("../Walks/PetWalkRouteScreen.tsx"));
+
 type PetFilters = { city: string; neighborhood: string; ownerName: string; petName: string };
 
-function PetLocationSheet({ pet, location, trailVisible, onToggleTrail }: {
+function PetLocationSheet({ pet, location }: {
   pet: Pet;
   location?: DashboardPetLocation;
-  trailVisible: boolean;
-  onToggleTrail: () => void;
 }) {
   const [shareFeedback, setShareFeedback] = useState<"copied" | "manual" | null>(null);
   const point = location && `${location.latitude},${location.longitude}`;
@@ -71,6 +74,12 @@ function PetLocationSheet({ pet, location, trailVisible, onToggleTrail }: {
         <p className="firu-fix-place"><LocationOnOutlinedIcon /><span>{place || "Ubicación no disponible"}</span></p>
         {location && <p className="firu-fix-age">{pet.gpsOnline ? <i /> : <AccessTimeIcon />}<span>{ageLabel}</span></p>}
       </div>
+      {pet.apiId && <div className="firu-sheet-walk-action">
+        <PetWalkAction petId={pet.apiId} petName={pet.name} />
+        {pet.canManage && getStoredAuthToken() && <Link className="firu-sheet-access" to={`/pets?temporaryAccess=${encodeURIComponent(pet.apiId)}`}>
+          <PersonAddAltOutlinedIcon />Acceso temporal
+        </Link>}
+      </div>}
       <div className="firu-location-actions">
         <a className="firu-directions" href={directions} target="_blank" rel="noopener noreferrer" aria-disabled={!point}>
           <NearMeRoundedIcon />{pet.gpsOnline ? "Cómo llegar" : "Ir al último punto"}
@@ -79,11 +88,8 @@ function PetLocationSheet({ pet, location, trailVisible, onToggleTrail }: {
       </div>
       {shareFeedback === "copied" && <p className="firu-share-message" role="status">Enlace copiado</p>}
       {shareFeedback === "manual" && <input className="firu-share-url" aria-label="Enlace de ubicación para copiar" readOnly value={mapLink} onFocus={e => e.target.select()} autoFocus />}
-      {pet.apiId && <div className="firu-sheet-walk-action">
-        <PetWalkAction petId={pet.apiId} petName={pet.name} />
-      </div>}
       <nav className="firu-location-tools" aria-label={`Seguimiento de ${pet.name}`}>
-        <button type="button" onClick={onToggleTrail} aria-pressed={trailVisible}><RouteOutlinedIcon />Recorrido</button>
+        <Link to={petRouteHref(petId)}><RouteOutlinedIcon />Recorrido</Link>
         <Link to={petSectionHref("/routes/recent", petId)}><HistoryRoundedIcon />Historial</Link>
         <Link to={petSectionHref("/geofence", petId)} state={location ? {
           petLocation: { petId, latitude: location.latitude, longitude: location.longitude },
@@ -108,16 +114,42 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
   const petParam = params.get("pet");
   const selectedPet = petParam ? pets.find(pet => pet.id === petParam) : pets[0];
   const view = params.get("view");
+  const walkParam = params.get("walk");
   const [showFilters, setShowFilters] = useState(false);
 
-  function selectPet(id: string, nextView?: string) {
+  function selectPet(id: string) {
     setParams(previous => {
       const next = new URLSearchParams(previous);
       next.set("pet", id);
-      if (nextView) next.set("view", nextView);
-      else next.delete("view");
+      next.delete("view");
+      next.delete("date");
+      next.delete("walk");
       return next;
     });
+  }
+
+  if (walkParam !== null) {
+    const walkId = Number(walkParam);
+    const apiId = petParam?.match(/^db-([1-9]\d*)$/)?.[1];
+    if (!apiId || !/^[1-9]\d*$/.test(walkParam) || !Number.isSafeInteger(walkId)) {
+      return <p role="alert">El enlace del paseo no es válido. <Link to="/owner-dashboard">Volver al mapa</Link></p>;
+    }
+    if (!getStoredAuthToken()) {
+      return <p><Link to="/login" state={{ routePet: petParam, walkId }}>Inicia sesión</Link> para ver este paseo.</p>;
+    }
+    const pet = selectedPet || { id: `db-${apiId}`, apiId, name: "Mascota", status: "active" as const };
+    const fix = selectedPet?.canManage ? locations.get(apiId) : undefined;
+    const center: [number, number] | undefined = fix && Number.isFinite(fix.latitude) && Number.isFinite(fix.longitude)
+      ? [fix.latitude, fix.longitude] : undefined;
+    return <React.Suspense fallback={<p role="status">Cargando paseo…</p>}>
+      <PetWalkRouteScreen pet={pet} walkId={walkId} lastKnownCenter={center} />
+    </React.Suspense>;
+  }
+
+  if (view === "route" && selectedPet) {
+    return <React.Suspense fallback={<p role="status">Cargando recorrido…</p>}>
+      <MobileRouteScreen pets={pets} selectedPet={selectedPet} />
+    </React.Suspense>;
   }
 
   return (
@@ -128,7 +160,7 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
           petDataMode={petDataMode}
           mobileTracking
           petDetail={Boolean(selectedPet)}
-          showTrail={view === "route"}
+          showTrail={false}
           selectedPetId={selectedPet?.id}
           onSelectPet={selectPet}
           mapResizeKey={selectedPet?.id || "overview"}
@@ -138,8 +170,10 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
           mapStyle={controls.mapStyle}
           onMapStyleChange={controls.onMapStyleChange}
         />
-        {view === "route" && selectedPet?.id.startsWith("mock-") &&
-          <p className="firu-tracker-note" role="status">Esta mascota de demostración aún no tiene recorridos guardados.</p>}
+        {view === "route" && petParam && !selectedPet && !getStoredAuthToken() && !petParam.startsWith("mock-") &&
+          <p className="firu-tracker-note">
+            <Link to="/login" state={{ routePet: petParam, routeDate: params.get("date") }}>Inicia sesión</Link> para ver el recorrido de tu mascota.
+          </p>}
       </div>
       <div className="firu-tracker-overlay">
         <header className="firu-map-toolbar">
@@ -160,8 +194,7 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
         </nav>
       </div>
       {selectedPet ? (
-        <PetLocationSheet key={selectedPet.id} pet={selectedPet} location={locations.get(selectedPet.apiId || selectedPet.id)}
-          trailVisible={view === "route"} onToggleTrail={() => selectPet(selectedPet.id, view === "route" ? undefined : "route")} />
+        <PetLocationSheet key={selectedPet.id} pet={selectedPet} location={locations.get(selectedPet.apiId || selectedPet.id)} />
       ) : (
         <section className="firu-location-sheet firu-overview-sheet" aria-label="Mis mascotas">
           <Link to="/pets" className="firu-sheet-grip" aria-label="Abrir mis mascotas"><span /></Link>
