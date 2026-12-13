@@ -1,0 +1,96 @@
+.firu-mobile-alerts {
+  min-height: 100dvh;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  color: #092441;
+  background: radial-gradient(ellipse 75% 240px at 98% 0%, #e3f7f4, transparent),
+    linear-gradient(160deg, #f0faf9, #f6f9fa 56%, #f3f8f9);
+}
+.firu-mobile-alerts button, .firu-mobile-alerts select { font-family: inherit; }
+.firu-alert-options {
+  width: 44px; height: 44px; border: 0; border-radius: 50%; background: white;
+  box-shadow: 0 2px 8px #0f344221; display: grid; place-items: center; cursor: pointer; color: #102a45;
+}
+.firu-alert-options > svg { font-size: 25px; }
+.firu-inbox-content { max-width: 590px; margin: auto; padding: 0 14px; }
+.firu-inbox-content h1 { font-size: clamp(29px, 8vw, 40px); line-height: 1.15; margin: 12px 3px 13px; letter-spacing: -.045em; }
+.firu-inbox-tabs {
+  display: flex; border-radius: 999px; background: #fff; padding: 0; overflow: hidden;
+  border: 1px solid #e3ecee; box-shadow: 0 3px 7px #0b3e4e14;
+}
+.firu-inbox-tabs button {
+  font: inherit; font-weight: 650; color: #0c2542; position: relative; flex: 1; min-height: 40px;
+  background: transparent; border: 0; cursor: pointer;
+}
+.firu-inbox-tabs button[aria-pressed=true] { background: #008a7e; color: white; border-radius: 999px; }
+.firu-inbox-tabs button:not([aria-pressed=true]) + button:not([aria-pressed=true])::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; border-left: 1px solid #edf0f2;
+}
+.firu-inbox-tabs button:focus-visible { outline-offset: -3px; }
+.firu-inbox-section { margin-top: 18px; }
+.firu-inbox-section h2 {
+  margin: 0 4px 12px; display: flex; align-items: center; gap: 8px; font-size: 21px; letter-spacing: -.035em;
+}
+.firu-inbox-section h2 span {
+  display: inline-grid; min-width: 26px; height: 24px; place-items: center; padding: 0 6px;
+  border-radius: 99px; font-size: 16px; color: #00786e; background: #d2f2ec;
+}
+.firu-inbox-cards { display: grid; gap: 9px; }
+.firu-event-card {
+  padding: 10px 12px; border-radius: 16px; background: #fff; border: 1px solid #e0e9eb;
+  box-shadow: 0 3px 8px #2746540e, 0 1px 2px #27465408;
+}
+.firu-event-summary { display: flex; align-items: center; gap: 10px; }
+.firu-event-photo.MuiAvatar-root {
+  flex-shrink: 0; width: clamp(54px, 16.5vw, 72px); height: clamp(54px,16.5vw,72px);
+  background: #e0f1ec; color: #4a776f;
+}
+.firu-event-card.is-featured .firu-event-photo { width: clamp(58px,18vw,80px); height: clamp(58px,18vw,80px); }
+.firu-event-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.firu-event-text h3 { font-size: clamp(15px,4.55vw,22px); line-height: 1.15; letter-spacing: -.035em; margin: 0; }
+.firu-event-text p { margin: 3px 0 0; font-size: 14px; color: #586879; line-height: 1.3; }
+.firu-event-icon { flex-shrink: 0; border-radius: 50%; width: 39px; height: 39px; display: grid; place-items: center; }
+.firu-event-icon svg { font-size: 23px; }
+.firu-event-icon.is-zone { color: #c92334; background: #ffebe9; }
+.firu-event-icon.is-battery { color: #98620b; background: #fff1da; }
+.firu-event-icon.is-connection, .firu-event-icon.is-other { color: #637283; background: #eff1f4; }
+.firu-event-icon.is-resolved { color: #008579; background: #d9f5ec; }
+.firu-event-link {
+  display: inline-flex; align-items: center; text-decoration: none; color: #007b6e; font-size: 14px;
+  font-weight: 650; gap: 1px; min-height: 26px;
+}
+.firu-event-link svg { font-size: 16px; }
+.firu-event-map { height: clamp(110px, 32vw, 188px); border-radius: 13px; overflow: hidden; margin-top: 10px; isolation: isolate; }
+.firu-event-map .leaflet-container { width: 100%; height: 100%; background: #edf4ef; }
+.firu-event-map .leaflet-tile-pane { filter: saturate(.55) contrast(.85) brightness(1.06); }
+.firu-event-map .leaflet-control-attribution { font-size: 9px; }
+.firu-event-map-pin > span {
+  position: relative; display: grid; place-items: center; width: 35px; height: 35px;
+  background: #fff; border-radius: 50%; border: 3px solid #d3353b; box-shadow: 0 0 0 2px #fff; color: #b91d28;
+}
+.firu-event-map-pin > span::after {
+  content: ""; position: absolute; bottom: -9px; left: 8px; border: solid transparent;
+  border-width: 8px 6px 0; border-top-color: #d3353b;
+}
+.firu-event-map .leaflet-marker-pane .firu-event-map-pin img { display: block; width: 29px; height: 29px; border-radius: 50%; object-fit: cover; }
+.firu-event-home-pin {
+  background: #008979; display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; color: #fff; font: bold 19px/1 Arial, sans-serif;
+}
+.firu-event-map-link {
+  margin-top: 9px; min-height: 40px; background: #008a7c; border-radius: 12px; color: white;
+  display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-weight: 650;
+}
+.firu-event-map-link > svg { font-size: 21px; }
+.firu-event-dismiss {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; border: 0; padding: 0 5px;
+  background: transparent; color: #8b3743; cursor: pointer; margin-top: 5px;
+}
+.firu-event-dismiss svg { font-size: 16px; }
+.firu-inbox-settings {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px;
+  background: #fff; border: 1px solid #dce5e7; border-radius: 12px; margin-bottom: 12px; font-weight: 600;
+}
+.firu-inbox-settings select { min-height: 36px; border-radius: 8px; border: 1px solid #cedbdd; background: #fff; color: inherit; }
+.firu-inbox-empty { padding: 36px 16px; margin-top: 20px; text-align: center; background: white; border-radius: 16px; }
+.firu-inbox-empty svg { color: #008779; font-size: 36px; }
+.firu-inbox-empty h2 { font-size: 19px; margin: 8px 0; }
+.firu-inbox-empty p { color: #627283; margin: 0; }

@@ -1,0 +1,135 @@
+.firu-zones-mobile {
+  min-height: 100dvh;
+  padding-bottom: var(--firu-nav-height);
+  background: linear-gradient(158deg, #e9f8f5 0, #f5faf9 200px, #f8fafb 480px);
+  color: #102943;
+}
+.firu-zones-body {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 16px 28px;
+}
+.firu-zones-body h1 {
+  margin: 0 2px 16px;
+  font-size: clamp(28px, 7vw, 36px);
+  letter-spacing: -.9px;
+  line-height: 1.14;
+}
+.firu-zone-pet-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.firu-zone-pet-field svg { color: #008375; font-size: 20px; }
+.firu-zone-pet-field select, .firu-zone-editor input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 12px;
+  background: white;
+  color: #102943;
+  border: 1px solid #d5e3e2;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+}
+.firu-zone-pet-field select { flex: 1; margin-left: 4px; }
+.firu-zone-pet-field select:disabled { opacity: 1; }
+.firu-zone-hint, .firu-zone-instructions { margin: 0 2px 14px; font-size: 14px; line-height: 1.45; color: #536878; }
+.firu-zone-hint[role=alert] { color: #9b341f; }
+.firu-zone-primary, .firu-zone-secondary, .firu-zone-delete {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.firu-zone-primary { background: #008475; color: white; }
+.firu-zone-primary:disabled { background: #e2eeec; color: #566d6a; cursor: default; }
+.firu-zone-create { width: 100%; margin: 6px 0 20px; }
+.firu-zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: white;
+  border: 1px solid #e0e9e9;
+  border-radius: 19px;
+  box-shadow: 0 4px 15px #183c4e0c;
+}
+.firu-zone-list li + li { border-top: 1px solid #e7eded; }
+.firu-zone-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 13px;
+  padding: 15px;
+  border: 0;
+  background: white;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.firu-zone-row:focus-visible { outline-offset: -3px; }
+.firu-zone-symbol, .firu-zone-empty > svg { color: #008472; background: #e5f5ee; }
+.firu-zone-symbol { flex: 0 0 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; }
+.firu-zone-symbol svg { font-size: 25px; }
+.firu-zone-details { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.firu-zone-details strong { font-size: 17px; line-height: 1.2; }
+.firu-zone-details small { color: #637484; font-size: 13px; }
+.firu-zone-chevron { color: #647585; transform: rotate(-90deg); }
+.firu-zone-row[aria-expanded=true] .firu-zone-chevron { transform: rotate(0deg); }
+.firu-zone-preview { padding: 0 12px 10px; }
+.firu-zone-map {
+  height: clamp(220px, 36dvh, 370px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #e1eae7;
+  border-radius: 14px;
+}
+.firu-zone-preview .firu-zone-map { height: clamp(185px, 29dvh, 310px); }
+.firu-zone-map .firu-map-controls { top: 50%; }
+.firu-zone-editor .firu-zone-map { min-height: 276px; }
+.firu-zone-delete { margin: 6px 0 0 auto; background: transparent; color: #a33731; font-size: 14px; }
+.firu-zone-empty { padding: 22px 15px; text-align: center; color: #546a77; }
+.firu-zone-empty > svg { box-sizing: content-box; border-radius: 50%; padding: 14px; font-size: 27px; }
+.firu-zone-empty p { margin: 11px 0; }
+.firu-zone-editor {
+  padding: 15px;
+  display: grid;
+  gap: 14px;
+  border: 1px solid #e1e9e8;
+  border-radius: 19px;
+  background: white;
+}
+.firu-zone-editor label, .firu-zone-editor legend { font-size: 14px; font-weight: 650; }
+.firu-zone-editor label { display: grid; gap: 5px; }
+.firu-zone-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.firu-zone-editor legend { padding: 0 0 5px; }
+.firu-zone-segments, .firu-zone-editor-actions { display: flex; gap: 5px; }
+.firu-zone-segments { background: #eef4f3; padding: 3px; border-radius: 12px; }
+.firu-zone-segments button {
+  flex: 1;
+  min-height: 42px;
+  padding: 6px;
+  font: inherit;
+  font-size: 15px;
+  color: #536878;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+}
+.firu-zone-segments button[aria-pressed=true] { background: white; color: #007768; font-weight: 700; box-shadow: 0 1px 4px #183c4e1a; }
+.firu-zone-editor .firu-zone-instructions { margin: 0; }
+.firu-zone-editor-actions button { flex: 1; }
+.firu-zone-secondary { background: #ebf2f1; color: #35535a; }

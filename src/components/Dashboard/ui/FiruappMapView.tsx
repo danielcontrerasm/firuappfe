@@ -2,18 +2,20 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Chip, Stack, Typography } from "@mui/material";
 import axios from "axios";
-import { Circle, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
+import { Circle, CircleMarker, MapContainer, Marker, Polygon, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
 import L, { LatLngExpression } from "leaflet";
 import GpsFixedIcon from "@mui/icons-material/GpsFixed";
+import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import RadarIcon from "@mui/icons-material/Radar";
 import MapControls from "../../Pets/MapControls.tsx";
 import { normalizeRouteLocations } from "../../Pets/routeMapUtils";
 import "./petDetailMap.css";
 import { firuColors, MapStyle, Pet, PetDataMode } from "./FiruappStyles.ts";
-import { createDemoPetLocations } from "./dashboardDemoData.ts";
+import { createDemoGeofence, createDemoPetLocations } from "./dashboardDemoData.ts";
 import { loadPetImage } from "../../../services/usePetImage.ts";
 import { buildApiUrl } from "../../../config/runtime";
 import { isGpsOnline, useGpsStatusTime } from "./petConnectivity.ts";
+import { extractPetLocations, normalizePetZone, readPetBattery, PetZone } from "../../../services/petData.ts";
 import { isOwnedByCurrentUser } from "../../../services/auth.ts";
 
 interface PetLocation {
@@ -31,12 +33,14 @@ interface PetLocation {
   avatarUrl?: string;
   status?: string;
   batteryPercent?: number;
+  zoneStatus?: PetZone;
 }
 
 interface PetGeofence {
   id: string | number;
   petId: string;
   petName: string;
+  name?: string;
   type: "polygon" | "circle";
   coordinates?: LatLngExpression[];
   center?: LatLngExpression;
@@ -47,6 +51,8 @@ interface MapViewProps {
   apiUrl?: string;
   petDetail?: boolean;
   compactControls?: boolean;
+  mobileTracking?: boolean;
+  showTrail?: boolean;
   pets?: Pet[];
   petDataMode?: PetDataMode;
   showGeofences?: boolean;
@@ -156,17 +162,6 @@ const normalizeLocationAddress = (loc: any) => {
   );
 };
 
-const normalizeBatteryPercent = (...values: unknown[]) => {
-  for (const value of values) {
-    if (value == null || String(value).trim() === "") continue;
-    const numberValue = Number(value);
-    if (!Number.isFinite(numberValue)) continue;
-    const percent = numberValue > 0 && numberValue <= 1 ? numberValue * 100 : numberValue;
-    return Math.max(0, Math.min(100, Math.round(percent)));
-  }
-  return undefined;
-};
-
 const normalizeCoordinate = (coordinate: any): LatLngExpression | null => {
   if (Array.isArray(coordinate)) {
     const longitude = Number(coordinate[0]);
@@ -203,15 +198,17 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
   return geofences
     .map((geofence: any, index: number) => {
       const type = (geofence?.type || geofence?.shape || "").toLowerCase();
+      const name = geofence?.name ?? geofence?.label;
       const center = normalizeCircleCenter(geofence);
       const radiusMeters = Number(geofence?.radiusMeters ?? geofence?.radius ?? geofence?.radiusInMeters);
 
       if (type === "circle" || (center && Number.isFinite(radiusMeters))) {
-        if (!center || !Number.isFinite(radiusMeters)) return null;
+        if (!center || !Number.isFinite(radiusMeters) || radiusMeters <= 0) return null;
         return {
           id: geofence.id ?? `${pet.id}-circle-${index}`,
           petId: pet.id,
           petName: pet.name,
+          name,
           type: "circle",
           center,
           radiusMeters,
@@ -226,6 +223,7 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
         id: geofence.id ?? `${pet.id}-geofence-${index}`,
         petId: pet.id,
         petName: pet.name,
+        name,
         type: "polygon",
         coordinates,
       };
@@ -314,7 +312,7 @@ const createPetIcon = (imageUrl?: string, status?: string, name?: string, gpsOnl
   const safeLabel = `${alert ? "Lost · " : ""}${gpsOnline ? "Online" : "Offline"}`;
   const classes = [alert ? "alert" : "", gpsOnline ? "" : "offline"].filter(Boolean).join(" ");
   const safeName = escapeHtml(name || "Pet");
-  const markerImage = imageUrl ? `<img src="${imageUrl}" alt="" />` : "🐾";
+  const markerImage = imageUrl ? `<img src="${escapeHtml(imageUrl)}" alt="" />` : "🐾";
 
   return (
   L.divIcon({
@@ -338,6 +336,70 @@ const createPetIcon = (imageUrl?: string, status?: string, name?: string, gpsOnl
   );
 };
 
+type TrackingState = "online" | "offline" | "outside";
+const trackingColors = { online: "#00877e", offline: "#667588", outside: "#d34339" };
+
+function photoPin(name: string, image: string | undefined, state: TrackingState, selected: boolean) {
+  const photo = image ? `<img src="${escapeHtml(image)}" alt="" />` : escapeHtml(name.charAt(0));
+  const size = selected ? 84 : 52;
+  const tip = selected ? 104 : 67;
+  return L.divIcon({
+    className: `firu-photo-pin firu-photo-pin-${state}`,
+    html: `<span class="firu-photo-pin-tail"></span><span class="firu-photo-pin-face">${photo}</span><span class="firu-photo-pin-dot"></span>`,
+    iconSize: [size, tip + 6],
+    iconAnchor: [size / 2, tip],
+  });
+}
+
+function fenceBounds(zone: PetGeofence) {
+  if (zone.type === "circle") return L.latLng(zone.center!).toBounds(2 * zone.radiusMeters!);
+  return L.latLngBounds(zone.coordinates! as L.LatLngTuple[]);
+}
+
+function fitTrackingBounds(map: L.Map, bounds: L.LatLngBounds, selected: boolean) {
+  // Leave room for the selector over the tiles and the photo above the GPS point.
+  const size = map.getSize();
+  const top = Math.min(166 + (selected ? 78 : 50), Math.round(size.y * .52));
+  const side = selected ? Math.round(size.x * .19) : 32;
+  map.fitBounds(bounds, {
+    paddingTopLeft: [side, top], paddingBottomRight: [side, 22], maxZoom: selected ? 17 : 16,
+    animate: false,
+  });
+}
+
+function TrackingMapCamera({ markers, zones, selected, selectionKey, mapStyle, onToggleLayer }: {
+  markers: PetLocation[];
+  zones: PetGeofence[];
+  selected: boolean;
+  selectionKey: string;
+  mapStyle: MapStyle;
+  onToggleLayer: () => void;
+}) {
+  const map = useMap();
+  const lastFit = useRef("");
+  const fit = () => {
+    if (!markers.length) return;
+    const bounds = L.latLngBounds(markers.map(pet => [pet.latitude, pet.longitude] as L.LatLngTuple));
+    if (selected) {
+      const pet = bounds.getCenter();
+      zones.forEach(zone => {
+        const region = fenceBounds(zone);
+        if (region.contains(pet)) bounds.extend(region);
+      });
+    }
+    fitTrackingBounds(map, bounds, selected);
+  };
+  // The initial GPS fix and the first zone response can arrive independently.
+  const fitKey = JSON.stringify([selectionKey, selected && zones.length > 0]);
+  useEffect(() => {
+    if (markers.length && lastFit.current !== fitKey) {
+      fit();
+      lastFit.current = fitKey;
+    }
+  });
+  return <MapControls tracking cleanLayer={mapStyle === "clean"} onToggleLayer={onToggleLayer} onRecenter={fit} />;
+}
+
 const detailPin = L.divIcon({
   className: "firu-detail-pin",
   html: '<span class="firu-detail-pin-body"><span><img src="/logo_sidebar.png" alt="" /></span></span>',
@@ -347,8 +409,18 @@ const detailPin = L.divIcon({
 
 const detailZoneStyle = { color: "#fff", weight: 3, fillColor: "#b7cf3b", fillOpacity: 0.42 };
 
-function PetRouteTrail({ petId, timestamp }: { petId: string; timestamp?: string }) {
+function PetRouteTrail({ petId, timestamp, mobileTracking }: { petId: string; timestamp?: string; mobileTracking: boolean }) {
   const [points, setPoints] = useState<LatLngExpression[]>([]);
+  const [notice, setNotice] = useState("Cargando recorrido…");
+  const map = useMap();
+  const framed = useRef(false);
+
+  useEffect(() => {
+    if (mobileTracking && points.length >= 2 && !framed.current) {
+      fitTrackingBounds(map, L.latLngBounds(points as L.LatLngTuple[]), true);
+      framed.current = true;
+    }
+  }, [map, points, mobileTracking]);
 
   useEffect(() => {
     let active = true;
@@ -362,8 +434,12 @@ function PetRouteTrail({ petId, timestamp }: { petId: string; timestamp?: string
       const route = normalizeRouteLocations(data)
         .filter(point => point.petId == null || String(point.petId) === petId);
       setPoints(route.map(point => [point.latitude, point.longitude]));
+      setNotice(route.length < 2 ? "Aún no hay suficientes posiciones para mostrar el recorrido." : "");
     }).catch(() => {
-      if (active) setPoints([]);
+      if (active) {
+        setPoints([]);
+        setNotice("No se pudo cargar el recorrido.");
+      }
     });
     return () => {
       active = false;
@@ -371,7 +447,7 @@ function PetRouteTrail({ petId, timestamp }: { petId: string; timestamp?: string
     };
   }, [petId, timestamp]);
 
-  if (points.length < 2) return null;
+  if (points.length < 2) return mobileTracking && notice ? <div className="firu-map-route-notice" role="status">{notice}</div> : null;
   return <Polyline positions={points} interactive={false} pathOptions={{ color: "#58a54c", weight: 4, dashArray: "8 8", lineCap: "round" }} />;
 }
 
@@ -381,6 +457,8 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   petDataMode = "database",
   petDetail = false,
   compactControls = false,
+  mobileTracking = false,
+  showTrail = !mobileTracking,
   locationCity,
   onSelectPet,
   selectedPetId,
@@ -424,12 +502,12 @@ const FiruappMapView: React.FC<MapViewProps> = ({
       ),
     [pets]
   );
-  const dashboardPetIdByLocationPetId = useMemo(
+  const dashboardPetByLocationPetId = useMemo(
     () =>
       Object.fromEntries(
         pets.flatMap((pet) => {
           const ids = new Set([pet.id, pet.apiId].filter(Boolean).map(String));
-          return Array.from(ids).map((id) => [id, pet.id] as const);
+          return Array.from(ids).map((id) => [id, pet] as const);
         })
       ),
     [pets]
@@ -437,9 +515,9 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   const statusAlertPetIds = useMemo(
     () =>
       pets
-        .filter((pet) => isAlertStatus(pet.status) || (petDetail && pet.zoneStatus === "outside"))
+        .filter((pet) => isAlertStatus(pet.status) || ((petDetail || mobileTracking) && pet.zoneStatus === "outside"))
         .map((pet) => String(pet.apiId || pet.id)),
-    [pets, petDetail]
+    [pets, petDetail, mobileTracking]
   );
   const mapPets = useMemo(
     () => petDetail ? pets.filter(pet => pet.id === selectedPetId) : pets,
@@ -466,20 +544,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
         const response = await axios.get(apiUrl, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
-        const unwrapLocations = (payload: any): unknown => {
-          if (Array.isArray(payload)) return payload;
-          if (!payload || typeof payload !== "object") return [];
-          const candidates = [payload.locations, payload.content, payload.items, payload.results, payload.rows, payload.data, payload.payload];
-          for (const candidate of candidates) {
-            if (Array.isArray(candidate) && candidate.length) return candidate;
-            if (candidate && typeof candidate === "object") {
-              const nested = unwrapLocations(candidate);
-              if (Array.isArray(nested) && nested.length) return nested;
-            }
-          }
-          return [];
-        };
-        const locations: unknown = unwrapLocations(response.data);
+        const locations = extractPetLocations(response.data);
 
         if (Array.isArray(locations)) {
           const normalized = locations
@@ -495,9 +560,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
                 loc.imageUrl ??
                   loc.avatarUrl ??
                   loc.pet?.imageUrl ??
-                  loc.pet?.avatarUrl ??
-                  (petId != null ? petImagesById[String(petId)] : undefined) ??
-                  (petName ? petImagesByName[normalizePetName(petName) || ""] : undefined)
+                  loc.pet?.avatarUrl
               );
               return {
                 id: loc.id ?? loc.petId ?? `${latitude}-${longitude}`,
@@ -513,18 +576,8 @@ const FiruappMapView: React.FC<MapViewProps> = ({
                 imageUrl,
                 avatarUrl: normalizeImageUrl(loc.avatarUrl ?? loc.pet?.avatarUrl),
                 status: loc.status ?? loc.pet?.status,
-                batteryPercent: normalizeBatteryPercent(
-                  loc.batteryPercent,
-                  loc.batteryPercentage,
-                  loc.battery_percent,
-                  loc.battery,
-                  loc.batteryLevel,
-                  loc.pet?.batteryPercent,
-                  loc.pet?.batteryPercentage,
-                  loc.pet?.battery_percent,
-                  loc.pet?.battery,
-                  loc.pet?.batteryLevel
-                ),
+                zoneStatus: normalizePetZone(loc.zoneStatus ?? loc.pet?.zoneStatus ?? loc.status ?? loc.pet?.status),
+                batteryPercent: readPetBattery(loc) ?? (loc.pet && readPetBattery(loc.pet)),
               } satisfies PetLocation;
             })
             .filter(Boolean) as PetLocation[];
@@ -596,10 +649,17 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     const locations = petDataMode === "mock" ? mockPetLocations
       : petDataMode === "database" ? petLocations : [...mockPetLocations, ...petLocations];
     const visible = locations.filter(location => visiblePetIds.has(String(location.petId ?? location.id)));
-    if (!petDetail || visible.length < 2) return visible;
-    const reportedAt = (location: PetLocation) => Date.parse(location.timestamp || "") || 0;
-    return [visible.reduce((latest, location) => reportedAt(location) > reportedAt(latest) ? location : latest)];
-  }, [petDataMode, petLocations, visiblePetIds, mockPetLocations, petDetail]);
+    if ((!mobileTracking && !petDetail) || visible.length < 2) return visible;
+    const latest = new Map<string, PetLocation>();
+    visible.forEach(location => {
+      const id = String(location.petId ?? location.id);
+      const previous = latest.get(id);
+      if (!previous || (Date.parse(location.timestamp || "") || 0) > (Date.parse(previous.timestamp || "") || 0)) {
+        latest.set(id, location);
+      }
+    });
+    return Array.from(latest.values());
+  }, [petDataMode, petLocations, visiblePetIds, mockPetLocations, petDetail, mobileTracking]);
 
   const markerPetIds = useMemo(
     () =>
@@ -627,7 +687,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   );
 
   useEffect(() => {
-    if (petDetail || !markerPetIds.length) return undefined;
+    if ((!mobileTracking && petDetail) || !markerPetIds.length) return undefined;
 
     let cancelled = false;
 
@@ -655,12 +715,26 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [markerPetIds, markerPetIdsKey, petDetail]);
+  }, [markerPetIds, markerPetIdsKey, petDetail, mobileTracking]);
 
   const onlineMarkerCount = displayMarkers.filter((pet) => isGpsOnline(pet.timestamp, now)).length;
   const hasOnlinePets = onlineMarkerCount > 0;
   const activeMapStyle = mapStyles[mapStyle];
   const mapCityLabel = locationCity || displayMarkers.find((marker) => marker.city)?.city || "GPS city";
+
+  const trackingTime = Math.max(now, Date.now());
+  const markerByPetId = new Map(displayMarkers.map(marker => [String(marker.petId ?? marker.id), marker]));
+  const trackingState = (id: string): TrackingState => {
+    const location = markerByPetId.get(id);
+    if (!isGpsOnline(location?.timestamp, trackingTime)) return "offline";
+    return alertPetIds.has(id) || isAlertStatus(location?.status) ? "outside" : "online";
+  };
+  const visibleZones = petGeofences.filter(zone => visiblePetIds.has(zone.petId));
+  const demoZones: PetGeofence[] = displayMarkers
+    .filter(pet => String(pet.petId ?? pet.id).startsWith("mock-"))
+    .map(createDemoGeofence);
+  const zones = showGeofences ? [...demoZones, ...visibleZones] : [];
+  const fullMap = petDetail || mobileTracking;
 
   if (petDetail && !displayMarkers.length) {
     return (
@@ -677,14 +751,14 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   return (
     <Box
       ref={containerRef}
-      className={petDetail ? "firu-live-map firu-live-map-detail" : "firu-live-map"}
+      className={`firu-live-map${petDetail ? " firu-live-map-detail" : ""}${mobileTracking ? " firu-mobile-live-map" : ""}`}
       sx={{
         position: "relative",
-        height: petDetail ? "100%" : { xs: "calc(100vh - 190px)", md: "calc(100vh - 300px)", xl: "calc(100vh - 290px)" },
-        minHeight: petDetail ? 0 : { xs: 520, md: 620 },
+        height: fullMap ? "100%" : { xs: "calc(100vh - 190px)", md: "calc(100vh - 300px)", xl: "calc(100vh - 290px)" },
+        minHeight: fullMap ? 0 : { xs: 520, md: 620 },
       }}
     >
-      {!petDetail && <Box
+      {!fullMap && <Box
         className="firu-map-online-label"
         sx={{
           display: { xs: "flex", md: "none" },
@@ -711,15 +785,15 @@ const FiruappMapView: React.FC<MapViewProps> = ({
       <Box
         sx={{
           height: "100%",
-          borderRadius: petDetail ? 0 : { xs: 4, md: 5 },
+          borderRadius: fullMap ? 0 : { xs: 4, md: 5 },
           overflow: "hidden",
           border: "none",
           boxShadow: "none",
-          "& .leaflet-container": { background: "#e7f4f6" },
+          "& .leaflet-container": { background: mobileTracking ? "#fafbf7" : "#e7f4f6" },
           "& .leaflet-tile-pane": {
-            filter: petDetail && mapStyle === "clean"
-              ? "saturate(.58) contrast(.72) brightness(1.17) opacity(.82)"
-              : activeMapStyle.filter,
+            filter: mobileTracking && mapStyle === "clean"
+              ? "saturate(.5) contrast(.62) brightness(1.23) opacity(.76)"
+              : petDetail && mapStyle === "clean" ? "saturate(.58) contrast(.72) brightness(1.17) opacity(.82)" : activeMapStyle.filter,
           },
           "& .leaflet-control-zoom": { border: "none !important", boxShadow: "0 12px 28px rgba(15,23,42,.16)" },
           "& .leaflet-control-zoom a": { border: "none !important", color: firuColors.dark },
@@ -866,71 +940,68 @@ const FiruappMapView: React.FC<MapViewProps> = ({
           },
         }}
       >
-        <MapContainer center={initialCenter} zoom={14} zoomControl={false} style={{ height: "100%", width: "100%" }}>
+        <MapContainer center={initialCenter} zoom={14} zoomSnap={mobileTracking ? .25 : 1} zoomControl={false} style={{ height: "100%", width: "100%" }}>
           <TileLayer
             key={activeMapStyle.url}
             url={activeMapStyle.url}
             attribution={activeMapStyle.attribution}
           />
           <MapResizeSync resizeKey={mapResizeKey} />
-          <CenterMap markers={displayMarkers} selectionKey={selectionKey} selectedPetId={detailPetApiId || selectedPetId} focusOnPetTap={focusOnPetTap} />
-          <MapControls compact={petDetail || compactControls} coordinates={displayMarkers.map(pet => [pet.latitude, pet.longitude])} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
+          {mobileTracking ? (
+            <TrackingMapCamera markers={displayMarkers} zones={zones} selected={petDetail} selectionKey={selectionKey}
+              mapStyle={mapStyle} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
+          ) : (
+            <>
+              <CenterMap markers={displayMarkers} selectionKey={selectionKey} selectedPetId={detailPetApiId || selectedPetId} focusOnPetTap={focusOnPetTap} />
+              <MapControls compact={petDetail || compactControls} coordinates={displayMarkers.map(pet => [pet.latitude, pet.longitude])} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
+            </>
+          )}
 
-          {showGeofences && displayMarkers
-            .filter((pet) => String(pet.petId ?? pet.id).startsWith("mock-"))
-            .map((pet) => {
-              const color = isAlertStatus(pet.status) ? firuColors.red : firuColors.green;
-              return (
-                <Circle
-                  key={`mock-zone-${pet.id}`}
-                  center={[pet.latitude, pet.longitude]}
-                  radius={isAlertStatus(pet.status) ? 520 : 620}
-                  pathOptions={petDetail && !isAlertStatus(pet.status) ? detailZoneStyle : { color, fillColor: color, fillOpacity: 0.13, weight: 3, dashArray: isAlertStatus(pet.status) ? "8 8" : undefined }}
-                />
-              );
-            })}
-
-          {showGeofences && petGeofences.map((geofence, index) => {
-            if (petDetail && !visiblePetIds.has(String(geofence.petId))) return null;
-            const isAlertGeofence = alertPetIds.has(String(geofence.petId));
-            const color = isAlertGeofence ? firuColors.red : geofenceColors[index % geofenceColors.length];
-            const pathOptions = petDetail && !isAlertGeofence ? detailZoneStyle : {
-              color,
-              fillColor: color,
-              fillOpacity: isAlertGeofence ? 0.16 : 0.1,
-              weight: isAlertGeofence ? 4 : 3,
-              className: isAlertGeofence ? "firu-geofence-alert" : undefined,
-            };
-            return geofence.type === "circle" ? (
-              <Circle
-                key={`${geofence.petId}-${geofence.id}-${isAlertGeofence ? "alert" : "safe"}`}
-                center={geofence.center as LatLngExpression}
-                radius={geofence.radiusMeters}
-                pathOptions={pathOptions}
-              >
-                <Popup>
-                  <strong>{geofence.petName}</strong>
-                  <br />
-                  Saved circle geofence
-                </Popup>
-              </Circle>
-            ) : (
-              <Polygon
-                key={`${geofence.petId}-${geofence.id}-${isAlertGeofence ? "alert" : "safe"}`}
-                positions={geofence.coordinates as LatLngExpression[]}
-                pathOptions={pathOptions}
-              >
-                <Popup>
-                  <strong>{geofence.petName}</strong>
-                  <br />
-                  Saved polygon geofence
-                </Popup>
-              </Polygon>
-            );
+          {zones.map((geofence, index) => {
+            const isDemo = geofence.petId.startsWith("mock-");
+            const isAlertGeofence = alertPetIds.has(geofence.petId) || (isDemo && isAlertStatus(markerByPetId.get(geofence.petId)?.status));
+            let pathOptions: L.PathOptions;
+            if (mobileTracking) {
+              const state = trackingState(geofence.petId);
+              pathOptions = { color: trackingColors[state], fillOpacity: state === "offline" ? .06 : .16, weight: 1.6, dashArray: "6 6", interactive: false };
+            } else if (petDetail && !isAlertGeofence) {
+              pathOptions = detailZoneStyle;
+            } else if (isDemo) {
+              const demoColor = isAlertGeofence ? firuColors.red : firuColors.green;
+              pathOptions = { color: demoColor, fillColor: demoColor, fillOpacity: .13, weight: 3, dashArray: isAlertGeofence ? "8 8" : undefined };
+            } else {
+              const color = isAlertGeofence ? firuColors.red : geofenceColors[(index - demoZones.length) % geofenceColors.length];
+              pathOptions = { color, fillColor: color, fillOpacity: isAlertGeofence ? .16 : .1, weight: isAlertGeofence ? 4 : 3, className: isAlertGeofence ? "firu-geofence-alert" : undefined };
+            }
+            let label;
+            let popup;
+            if (mobileTracking && geofence.name) {
+              const bounds = fenceBounds(geofence);
+              const position: L.LatLngTuple = [
+                bounds.getSouth() + (bounds.getNorth() - bounds.getSouth()) * .88,
+                bounds.getWest() + (bounds.getEast() - bounds.getWest()) * .28,
+              ];
+              // A vector layer anchors its own permanent tooltip to its center on updates.
+              // Anchor this label independently so it stays at the edge of the zone.
+              label = <CircleMarker center={position} radius={0} interactive={false} pathOptions={{ stroke: false, fill: false }}>
+                <Tooltip permanent direction="left" offset={[5, 0]} pane="shadowPane" opacity={1} className="firu-map-zone-name">
+                  <HomeOutlinedIcon /><span>{geofence.name}</span>
+                </Tooltip>
+              </CircleMarker>;
+            } else if (!mobileTracking && !isDemo) {
+              popup = <Popup><strong>{geofence.petName}</strong><br />Saved {geofence.type} geofence</Popup>;
+            }
+            const key = `${geofence.petId}-${geofence.id}`;
+            return <React.Fragment key={key}>
+              {geofence.type === "circle"
+                ? <Circle center={geofence.center!} radius={geofence.radiusMeters!} pathOptions={pathOptions}>{popup}</Circle>
+                : <Polygon positions={geofence.coordinates!} pathOptions={pathOptions}>{popup}</Polygon>}
+              {label}
+            </React.Fragment>;
           })}
 
-          {detailPetApiId && !detailPetApiId.startsWith("mock-") && (
-            <PetRouteTrail key={detailPetApiId} petId={detailPetApiId} timestamp={displayMarkers[0]?.timestamp} />
+          {showTrail && detailPetApiId && !detailPetApiId.startsWith("mock-") && (
+            <PetRouteTrail mobileTracking={mobileTracking} key={detailPetApiId} petId={detailPetApiId} timestamp={displayMarkers[0]?.timestamp} />
           )}
           {displayMarkers.map((pet) => {
             const petId = pet.petId != null ? String(pet.petId) : undefined;
@@ -939,19 +1010,32 @@ const FiruappMapView: React.FC<MapViewProps> = ({
               ? "out_of_geofence"
               : (petId && statusByPetId[petId]) || pet.status;
             const markerState = isAlertStatus(markerStatus) ? "alert" : "safe";
-            const dashboardPetId = dashboardPetIdByLocationPetId[petId ?? String(pet.id)];
+            const id = petId ?? String(pet.id);
+            const dashboardPet = dashboardPetByLocationPetId[id];
+            const name = pet.petName || dashboardPet?.name || "Mascota";
+            let icon;
+            if (mobileTracking) {
+              const image = markerImage || dashboardPet?.imageUrl || dashboardPet?.avatarUrl || pet.imageUrl || pet.avatarUrl;
+              icon = photoPin(name, image, trackingState(id), petDetail);
+            } else if (petDetail) {
+              icon = detailPin;
+            } else {
+              const image = markerImage || pet.imageUrl || pet.avatarUrl || petImagesById[id] || petImagesByName[normalizePetName(name) || ""];
+              icon = createPetIcon(image, markerStatus, name, isGpsOnline(pet.timestamp, now));
+            }
 
             return (
               <Marker
                 key={`${pet.id}-${markerState}-${markerImage || pet.imageUrl || pet.avatarUrl || "no-image"}`}
                 position={[pet.latitude, pet.longitude]}
-                alt={pet.petName || "Mascota"}
+                alt={name}
+                title={name}
                 interactive={!petDetail}
                 keyboard={!petDetail}
-                icon={petDetail ? detailPin : createPetIcon(markerImage || pet.imageUrl || pet.avatarUrl, markerStatus, pet.petName, isGpsOnline(pet.timestamp, now))}
+                icon={icon}
                 eventHandlers={{
                   click: () => {
-                    if (dashboardPetId) onSelectPet?.(dashboardPetId);
+                    if (dashboardPet) onSelectPet?.(dashboardPet.id);
                   },
                 }}
               >
@@ -968,7 +1052,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
         </MapContainer>
       </Box>
 
-      {!petDetail && <Box
+      {!fullMap && <Box
         className="firu-map-desktop-overlay"
         sx={{
           position: "absolute",
@@ -1013,7 +1097,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
         />
       </Box>}
 
-      {!petDetail && <Box
+      {!fullMap && <Box
         className="firu-map-desktop-overlay"
         sx={{
           position: "absolute",
@@ -1069,7 +1153,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
         </Box>
       </Box>}
 
-      {!petDetail && <Box
+      {!fullMap && <Box
         sx={{
           position: "absolute",
           right: 24,

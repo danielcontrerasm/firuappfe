@@ -67,3 +67,116 @@
   color: #536476;
   background: #f4f7f5;
 }
+
+.firu-mobile-live-map .firu-map-controls {
+  top: auto;
+  right: 13px;
+  bottom: 28px;
+  transform: none;
+  gap: 8px;
+}
+
+.firu-mobile-live-map .firu-map-controls > button {
+  width: 44px;
+  height: 44px;
+  background: white;
+  color: #0c2542;
+  border: 1px solid #e3e8e8;
+  box-shadow: 0 2px 8px #192d4524;
+}
+
+.firu-mobile-live-map .leaflet-bottom { bottom: 12px; }
+
+.firu-mobile-live-map .leaflet-control-attribution {
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.firu-photo-pin {
+  --pin-color: #00877e;
+  color: var(--pin-color);
+  filter: drop-shadow(0 2px 3px #153f4430);
+}
+.firu-photo-pin-offline { --pin-color: #667588; }
+.firu-photo-pin-outside { --pin-color: #d34339; }
+
+.firu-photo-pin-face {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 0 0 auto;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 3px solid var(--pin-color);
+  outline: 3px solid white;
+  border-radius: 50%;
+  background: #e2efed;
+  color: #244d50;
+  font: 700 22px/1 system-ui, sans-serif;
+}
+.firu-mobile-live-map .leaflet-marker-pane .firu-photo-pin-face img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 2px solid white;
+  border-radius: 50%;
+}
+.firu-photo-pin-tail {
+  position: absolute;
+  bottom: 7%;
+  left: 30%;
+  width: 40%;
+  height: 24%;
+  background: white;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.firu-photo-pin-tail::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px 4px;
+  background: var(--pin-color);
+  clip-path: inherit;
+}
+.firu-photo-pin-dot {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: var(--pin-color);
+}
+.firu-mobile-live-map .firu-map-zone-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 135px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 18px;
+  background: white;
+  color: #112b47;
+  box-shadow: 0 2px 7px #152e4824;
+  font: 650 13px/1.2 Inter, system-ui, sans-serif;
+}
+.firu-map-zone-name::before { display: none; }
+.firu-map-zone-name span { overflow: hidden; text-overflow: ellipsis; }
+.firu-map-zone-name svg { font-size: 18px; color: #00877e; }
+.firu-map-route-notice {
+  position: absolute;
+  z-index: 800;
+  left: 12px;
+  bottom: 30px;
+  max-width: calc(100% - 90px);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: white;
+  color: #314459;
+  box-shadow: 0 3px 12px #17344b24;
+  font: 500 13px/1.3 Inter, system-ui, sans-serif;
+}

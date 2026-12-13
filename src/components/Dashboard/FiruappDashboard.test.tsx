@@ -21,7 +21,7 @@ jest.mock("react-router-dom", () => {
   const React = require("react");
   return {
     useNavigate: () => jest.fn(),
-    useSearchParams: () => React.useState(() => new URLSearchParams()),
+    useSearchParams: () => React.useState(() => new URLSearchParams(globalThis.location.search)),
     useLocation: () => ({ pathname: "/owner-dashboard" }),
     Link: React.forwardRef(({ to, children, ...props }: any, ref: any) => <a href={to} ref={ref} {...props}>{children}</a>),
   };
@@ -226,12 +226,15 @@ test("keeps demo and map options available from the mobile list filters", async 
   const restoreMatchMedia = mockMobileViewport();
   try {
     render(<FiruappDashboard />);
-    fireEvent.click(await screen.findByRole("button", { name: "Filtrar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Todas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filtrar" }));
     const controls = within(screen.getByRole("group", { name: "Dashboard controls" }));
     fireEvent.click(controls.getByRole("button", { name: "Demo Data" }));
     await screen.findByRole("heading", { name: "Mis mascotas (4)" });
     const list = within(screen.getByRole("region", { name: "Mis mascotas" }));
     expect(list.getByRole("button", { name: /Bella \(Demo\)/ })).toBeInTheDocument();
+    expect(list.getByRole("link", { name: "Ver recorrido de Bella (Demo)" })).toHaveAttribute("href", "/routes/recent?petId=mock-2");
+    expect(list.getByRole("link", { name: "Ver geocerca de Bella (Demo)" })).toHaveAttribute("href", "/geofence?petId=mock-2");
     fireEvent.click(controls.getByRole("button", { name: "Geofences" }));
     fireEvent.click(controls.getByRole("button", { name: "Maps" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Detailed map" }));
@@ -239,31 +242,56 @@ test("keeps demo and map options available from the mobile list filters", async 
     expect(screen.getByTestId("map-pets")).toHaveAttribute("data-geofences", "false");
     expect(screen.getByTestId("map-pets")).toHaveAttribute("data-map-style", "natural");
     expect(screen.getByText("En zona segura")).toBeInTheDocument();
+    const tools = within(screen.getByRole("navigation", { name: "Seguimiento de Bella (Demo)" }));
+    expect(tools.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=mock-2");
+    expect(tools.getByRole("link", { name: "Zona segura" })).toHaveAttribute("href", "/geofence?petId=mock-2");
   } finally {
     restoreMatchMedia();
   }
 });
 
-test("opens the selected pet's tracking screen from the mobile list", async () => {
+test("switches between last-known and live locations, trails, and all pets on mobile", async () => {
   const restoreMatchMedia = mockMobileViewport();
   try {
     render(<FiruappDashboard />);
-    const list = within(await screen.findByRole("region", { name: "Mis mascotas" }));
-    const pet = await list.findByRole("button", { name: /Rocky/ });
-    expectBothPetsOnMap();
+    const picker = within(await screen.findByRole("navigation", { name: "Seleccionar mascota" }));
+    await screen.findByRole("heading", { name: "Peluche" });
+    const lastFix = await screen.findByRole("link", { name: "Ir al último punto" });
+    expect(lastFix).toHaveAttribute("href", expect.stringContaining("10.973074%2C-74.791997"));
+    expect(screen.getByText("Sin conexión")).toBeInTheDocument();
+
+    fireEvent.click(picker.getByRole("button", { name: "Rocky" }));
+    expect(screen.getByRole("link", { name: "Cómo llegar" })).toHaveAttribute("href", expect.stringContaining("10.624448"));
+    expect(screen.getByRole("heading", { name: "Rocky" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(screen.getByRole("link", { name: "Zona segura" })).toHaveAttribute("href", "/geofence?petId=4");
+    fireEvent.click(screen.getByRole("button", { name: "Recorrido" }));
+    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({ selectedPetId: "db-4", showTrail: true });
+    fireEvent.click(picker.getByRole("button", { name: "Todas" }));
+    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({ petDetail: false, showTrail: false });
+    const list = within(screen.getByRole("region", { name: "Mis mascotas" }));
     expect(list.getByRole("link", { name: "Ver recorrido de Rocky" })).toHaveAttribute("href", "/routes/recent?petId=4");
     expect(list.getByRole("link", { name: "Ver geocerca de Rocky" })).toHaveAttribute("href", "/geofence?petId=4");
-    fireEvent.click(pet);
-    expect(screen.queryByRole("region", { name: "Mis mascotas" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Rocky" })).toBeInTheDocument();
-    expect(screen.getByText("GPS en línea")).toBeInTheDocument();
-    expect(screen.getByText("Batería")).toBeInTheDocument();
-    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({
-      selectedPetId: "db-4", petDetail: true,
-    });
-    expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
-    expect(screen.getByRole("link", { name: /volver a la lista de mascotas/ })).toHaveAttribute("href", "/owner-dashboard");
   } finally {
+    restoreMatchMedia();
+  }
+});
+
+test.each([
+  { mapId: "db-4", name: "Rocky", routeId: "4" },
+  { mapId: "mock-3", name: "Rocky (Demo)", routeId: "mock-3" },
+])("restores $name on the mobile map when returning from a pet section", async ({ mapId, name, routeId }) => {
+  const restoreMatchMedia = mockMobileViewport();
+  const previousUrl = window.location.href;
+  try {
+    window.history.replaceState(null, "", `/owner-dashboard?pet=${mapId}`);
+    render(<FiruappDashboard />);
+    await screen.findByRole("heading", { name });
+    const tools = within(screen.getByRole("navigation", { name: `Seguimiento de ${name}` }));
+    expect(tools.getByRole("link", { name: "Historial" })).toHaveAttribute("href", `/routes/recent?petId=${routeId}`);
+    expect(tools.getByRole("link", { name: "Zona segura" })).toHaveAttribute("href", `/geofence?petId=${routeId}`);
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
     restoreMatchMedia();
   }
 });

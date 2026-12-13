@@ -1,9 +1,10 @@
 import { useMediaQuery } from "@mui/material";
 import { Alert } from "@mui/material";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FeatureGroup,
   Circle,
+  CircleMarker,
   MapContainer,
   Polygon,
   Polyline,
@@ -14,17 +15,17 @@ import {
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import axios from "axios";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import "./routeMapStyles.css";
 import { buildApiUrl } from "../../config/runtime";
 import { isOwnedByCurrentUser } from "../../services/auth.ts";
 import { extractPetDtos } from "../../services/petData.ts";
+import { useMapPetFallback } from "../../services/useMapPetFallback.ts";
 import { usePlan } from "../../context/PlanContext.tsx";
 import MapControls from "./MapControls.tsx";
-import PageHeader from "../Dashboard/ui/PageHeader.tsx";
-import AddIcon from "@mui/icons-material/Add";
-import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import MobileGeofenceView from "./MobileGeofenceView.jsx";
+import { createDemoPetLocations, createDemoGeofence, demoPets } from "../Dashboard/ui/dashboardDemoData.ts";
+import { latLng, latLngBounds } from "leaflet";
 
 const defaultGeofenceNames = ["Casa", "Parque", "Casa de los abuelos", "Familia", "Finca"];
 const mapStyles = {
@@ -58,6 +59,16 @@ const normalizeCoordinate = (coordinate) => {
     ? [latitude, longitude]
     : null;
 };
+
+function petMapCenter(location) {
+  if (!location) return null;
+  const rawLat = Array.isArray(location) ? location[0] : location.latitude ?? location.lat;
+  const rawLng = Array.isArray(location) ? location[1] : location.longitude ?? location.lng ?? location.lon;
+  if (rawLat == null || rawLng == null || String(rawLat).trim() === "" || String(rawLng).trim() === "") return null;
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180 ? [lat, lng] : null;
+}
 
 const normalizeCircleCenter = (geofence) => {
   const center = geofence.center || geofence;
@@ -122,15 +133,19 @@ const ClickHandler = ({ onClick }) => {
   return null;
 };
 
+const geofenceBounds = (zone) => {
+  if (zone.type !== "circle") return zone.coordinates;
+  const bounds = latLng(zone.center).toBounds(zone.radiusMeters * 2);
+  return [bounds.getSouthWest(), bounds.getNorthEast()].map(({ lat, lng }) => [lat, lng]);
+};
+
 const FitGeofences = ({ geofences, isCreatingGeofence }) => {
   const map = useMap();
 
   useEffect(() => {
     if (isCreatingGeofence) return;
 
-    const coordinates = geofences.flatMap((geofence) =>
-      geofence.type === "circle" ? [geofence.center] : geofence.coordinates
-    );
+    const coordinates = geofences.flatMap(geofenceBounds);
 
     if (!coordinates.length) return;
 
@@ -149,8 +164,14 @@ const CustomGeofence = () => {
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const [searchParams, setSearchParams] = useSearchParams();
   const activePetId = searchParams.get("petId") || "all";
+  const linkedLocation = useLocation().state?.petLocation;
   const activePetIdNumber = Number(activePetId);
-  const [showFilters, setShowFilters] = useState(false);
+  const demoPet = isMobile && demoPets.find(pet => pet.id === activePetId);
+  const selectionVersion = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [petLoadError, setPetLoadError] = useState(false);
+  const [refreshCount, setRefreshCount] = useState(0);
   const [drawMode, setDrawMode] = useState("polygon");
   const [isCreatingGeofence, setIsCreatingGeofence] = useState(false);
   const [polygon, setPolygon] = useState([]);
@@ -171,9 +192,12 @@ const CustomGeofence = () => {
   });
 
   const token = useMemo(() => localStorage.getItem("token"), []);
-  const { limits, isAdmin, plan } = usePlan();
+  const { limits, isAdmin, plan, loading: loadingPlan } = usePlan();
   const activeMapStyle = mapStyles[mapStyle];
-  const selectedPet = pets.find((pet) => pet.id === String(activePetId));
+  const directoryPet = pets.find(pet => pet.id === activePetId);
+  const fallback = useMapPetFallback(activePetId, isMobile && activePetId !== "all" && !demoPet && !loadingPets && !directoryPet);
+  const selectedPet = demoPet || directoryPet || fallback.pet;
+  const pendingPet = !demoPet && (loadingPets || fallback.loading);
   const selectedPetLabel = activePetId === "all" ? "All pets" : selectedPet?.name || "Selected pet";
   const selectedPetGeofenceCount = useMemo(
     () => activePetId === "all"
@@ -183,10 +207,6 @@ const CustomGeofence = () => {
   );
   const geofenceLimitReached = activePetId !== "all" && !isAdmin && selectedPetGeofenceCount >= limits.geofencesPerPet;
   const handlePetSelection = useCallback((nextPetId) => {
-    setIsCreatingGeofence(false);
-    setPolygon([]);
-    setCircleCenter(null);
-
     if (nextPetId === "all") {
       setSearchParams({});
       return;
@@ -210,10 +230,12 @@ const CustomGeofence = () => {
   }, [petFilters.city, petFilters.neighborhood, petFilters.ownerName, petFilters.petName, pets]);
 
   useEffect(() => {
+    if (demoPet) return;
     let cancelled = false;
 
     const fetchPets = async () => {
       setLoadingPets(true);
+      setPetLoadError(false);
       try {
         const response = await axios.get(buildApiUrl("/api/pets"), {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -223,6 +245,7 @@ const CustomGeofence = () => {
           setPets(
             petDtos.filter((pet) => isOwnedByCurrentUser(pet)).map((pet) => ({
               id: String(pet.id),
+              location: petMapCenter(pet.latestLocation ?? pet.location ?? pet),
               name: pet.name || `Pet ${pet.id}`,
               status: String(pet.status || "active").toLowerCase(),
               ownerName: pet.ownerName || pet.owner?.name || "",
@@ -240,6 +263,7 @@ const CustomGeofence = () => {
         console.error("Error fetching pets for geofence builder:", error);
         if (!cancelled) {
           setPets([]);
+          setPetLoadError(true);
         }
       } finally {
         if (!cancelled) {
@@ -253,23 +277,31 @@ const CustomGeofence = () => {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [demoPet, token]);
 
   useEffect(() => {
-    if (!selectedPet) return;
+    if (isMobile || !selectedPet) return;
     if (filteredPets.some((pet) => pet.id === String(activePetId))) return;
     if (filteredPets.length === 1) {
       handlePetSelection(filteredPets[0].id);
     }
-  }, [activePetId, filteredPets, handlePetSelection, selectedPet]);
+  }, [activePetId, filteredPets, handlePetSelection, isMobile, selectedPet]);
 
   useEffect(() => {
-    if (loadingPets) return;
+    if (demoPet) {
+      const location = createDemoPetLocations().find(item => item.petId === demoPet.id);
+      setStoredGeofences([createDemoGeofence(location)]);
+      setLoading(false);
+      setLoadError("");
+      return;
+    }
+    if (pendingPet) return;
 
     let cancelled = false;
     const petsToLoad = activePetId === "all" ? pets : selectedPet ? [selectedPet] : [];
     setStoredGeofences([]);
     setLoading(true);
+    setLoadError("");
 
     const fetchStoredGeofences = async () => {
       const results = await Promise.all(petsToLoad.map(async (pet) => {
@@ -280,6 +312,7 @@ const CustomGeofence = () => {
           return normalizeGeofences(response.data, pet.id, undefined, pet);
         } catch (error) {
           console.error(`Error fetching stored geofences for ${pet.name}:`, error);
+          if (!cancelled) setLoadError("No se pudieron cargar las zonas seguras.");
           return [];
         }
       }));
@@ -292,13 +325,23 @@ const CustomGeofence = () => {
 
     fetchStoredGeofences();
     return () => { cancelled = true; };
-  }, [activePetId, loadingPets, pets, selectedPet, token]);
+  }, [activePetId, demoPet, pendingPet, pets, refreshCount, selectedPet, token]);
+
+  useEffect(() => {
+    setPolygon([]);
+    setCircleCenter(null);
+    setIsCreatingGeofence(false);
+    setSaving(false);
+    setPlanFeedback("");
+    return () => { selectionVersion.current += 1; };
+  }, [activePetId]);
 
   const handlePetFilterChange = (event) => {
     handlePetSelection(event.target.value);
   };
 
   const handleDrawModeChange = (nextMode) => {
+    if (nextMode === drawMode) return;
     setDrawMode(nextMode);
     setPolygon([]);
     setCircleCenter(null);
@@ -317,6 +360,11 @@ const CustomGeofence = () => {
 
     setPolygon([]);
     setCircleCenter(null);
+    if (isMobile) {
+      setDrawMode("circle");
+      setCircleRadius(200);
+      setGeofenceName(defaultGeofenceNames[0]);
+    }
     setIsCreatingGeofence(true);
   };
 
@@ -365,21 +413,24 @@ const CustomGeofence = () => {
       return;
     }
 
+    if (saving || demoPet) return;
+    const startedOn = selectionVersion.current;
+    setSaving(true);
     try {
       const isCircle = drawMode === "circle";
       const payloadPetId = Number.isFinite(activePetIdNumber) ? activePetIdNumber : activePetId;
       const response = await axios.post(
-        buildApiUrl(`/api/geofences/${isCircle ? "circle" : "polygon"}/${activePetId}`),
+        buildApiUrl(`/api/geofences/${isCircle ? "circle" : "polygon"}/${encodeURIComponent(activePetId)}`),
         isCircle
           ? {
               petId: payloadPetId,
-              name: geofenceName,
+              name: geofenceName.trim(),
               type: "circle",
               centerLat: circleCenter[0],
               centerLng: circleCenter[1],
-              radiusMeters: circleRadius,
+              radiusMeters: Number(circleRadius),
             }
-          : { petId: payloadPetId, name: geofenceName, type: "polygon", coordinates: polygon },
+          : { petId: payloadPetId, name: geofenceName.trim(), type: "polygon", coordinates: polygon },
         {
           headers: {
             "Content-Type": "application/json",
@@ -388,48 +439,165 @@ const CustomGeofence = () => {
         }
       );
 
-      const saved = normalizeGeofences([response.data], activePetId, geofenceName, selectedPet);
-      setStoredGeofences((prev) => [...prev, ...saved]);
+      if (selectionVersion.current !== startedOn) return;
+      const saved = response.data && normalizeGeofences([response.data], activePetId, geofenceName.trim(), selectedPet);
+      if (saved?.length) setStoredGeofences((prev) => [...prev, ...saved]);
+      else setRefreshCount(count => count + 1);
       setPolygon([]);
       setCircleCenter(null);
       setIsCreatingGeofence(false);
-      alert("Geofence saved successfully!");
+      if (!isMobile) alert("Geofence saved successfully!");
     } catch (error) {
       console.error("Error saving geofence:", error);
       const message = error?.response?.data?.message || error?.response?.data?.error || error?.message || "Unknown error";
-      alert(`Failed to save geofence for pet ${activePetId}: ${message}`);
+      if (selectionVersion.current !== startedOn) return;
+      if (isMobile) setPlanFeedback(`No se pudo guardar la zona. ${message}`);
+      else alert(`Failed to save geofence for pet ${activePetId}: ${message}`);
+    } finally {
+      if (selectionVersion.current === startedOn) setSaving(false);
     }
   };
 
   const handleDeleteGeofence = async (geofence) => {
     const deletePetId = geofence?.petId ?? activePetId;
     const petName = geofence?.petName || pets.find((pet) => pet.id === String(deletePetId))?.name || "this pet";
-    const confirmed = window.confirm(`Delete saved geofence for ${petName}?`);
+    if (demoPet) return;
+    const startedOn = selectionVersion.current;
+    const numericGeofenceId = Number(geofence?.id);
+    const deletesOne = Number.isFinite(numericGeofenceId) && numericGeofenceId > 0;
+    const prompt = deletesOne ? `¿Eliminar la zona «${geofence.name}» de ${petName}?` : `¿Eliminar todas las zonas guardadas de ${petName}?`;
+    const confirmed = window.confirm(isMobile ? prompt : `Delete saved geofence for ${petName}?`);
     if (!confirmed) return;
 
     try {
-      const numericGeofenceId = Number(geofence?.id);
-      const endpoint = Number.isFinite(numericGeofenceId) && numericGeofenceId > 0
-        ? `/api/geofences/${deletePetId}/${numericGeofenceId}`
-        : `/api/geofences/${deletePetId}`;
+      const endpoint = deletesOne
+        ? `/api/geofences/${encodeURIComponent(deletePetId)}/${numericGeofenceId}`
+        : `/api/geofences/${encodeURIComponent(deletePetId)}`;
       await axios.delete(buildApiUrl(endpoint), {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
-      setStoredGeofences((current) => current.filter((item) =>
-        numericGeofenceId > 0
-          ? String(item.id) !== String(geofence.id)
-          : String(item.petId) !== String(deletePetId)
+      if (selectionVersion.current !== startedOn) return;
+      setStoredGeofences(current => current.filter(item =>
+        String(item.petId) !== String(deletePetId) || (deletesOne && String(item.id) !== String(geofence.id))
       ));
     } catch (error) {
       console.error("Error deleting geofence:", error);
-      alert("Failed to delete geofence.");
+      if (selectionVersion.current !== startedOn) return;
+      if (isMobile) setPlanFeedback("No se pudo eliminar la zona.");
+      else alert("Failed to delete geofence.");
     }
   };
 
+  const renderMap = (geofences) => {
+    const bounds = geofences.flatMap(geofenceBounds);
+    const petCenter = String(linkedLocation?.petId) === activePetId && petMapCenter(linkedLocation);
+    const center = isMobile && bounds.length ? latLngBounds(bounds).getCenter()
+      : (isMobile && (petCenter || petMapCenter(selectedPet?.location))) || [6.235, -75.585];
+    return (
+      <div className="firu-map-canvas">
+        <MapContainer
+          center={center}
+          zoom={13}
+          zoomControl={false}
+          style={{ width: "100%", height: "100%" }}
+        >
+          <TileLayer
+            key={mapStyle}
+            url={activeMapStyle.url}
+            attribution={activeMapStyle.attribution}
+          />
+
+          <MapControls compact={isMobile && !isCreatingGeofence} coordinates={bounds} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(current => current === "natural" ? "clean" : "natural")} />
+          <ClickHandler onClick={handleMapClick} />
+          <FitGeofences geofences={geofences} isCreatingGeofence={isCreatingGeofence} />
+
+          <FeatureGroup>
+            {geofences.map((geofence) =>
+              geofence.type === "circle" ? (
+                <Circle
+                  key={`${geofence.petId}-${geofence.id}`}
+                  center={geofence.center}
+                  radius={geofence.radiusMeters}
+                  pathOptions={isMobile ? { color: "#008578", fillColor: "#53c7a7", fillOpacity: 0.23, weight: 2, dashArray: "7 5" } : { color: "#27b365", fillColor: "#63db7d", fillOpacity: 0.18, weight: 3 }}
+                >
+                  {!isMobile && <Popup>
+                    <div className="firu-geofence-popup">
+                      <strong>{geofence.name}</strong>
+                      <span>{geofence.petName || "Pet"} · Circle · {Math.round(geofence.radiusMeters)} m</span>
+                      <button type="button" onClick={() => handleDeleteGeofence(geofence)}>
+                        Delete
+                      </button>
+                    </div>
+                  </Popup>}
+                </Circle>
+              ) : (
+                <Polygon
+                  key={`${geofence.petId}-${geofence.id}`}
+                  positions={geofence.coordinates}
+                  pathOptions={isMobile ? { color: "#008578", fillColor: "#53c7a7", fillOpacity: 0.23, weight: 2, dashArray: "7 5" } : { color: "#27b365", fillColor: "#63db7d", fillOpacity: 0.18, weight: 3 }}
+                >
+                  {!isMobile && <Popup>
+                    <div className="firu-geofence-popup">
+                      <strong>{geofence.name}</strong>
+                      <span>{geofence.petName || "Pet"} · Polygon · {geofence.coordinates.length} points</span>
+                      <button type="button" onClick={() => handleDeleteGeofence(geofence)}>
+                        Delete
+                      </button>
+                    </div>
+                  </Popup>}
+                </Polygon>
+              )
+            )}
+
+            {isMobile && drawMode === "polygon" && polygon.length === 1 && (
+              <CircleMarker center={polygon[0]} radius={5} pathOptions={{ color: "#008578" }} />
+            )}
+            {drawMode === "polygon" && polygon.length > 1 && (
+              <Polyline
+                positions={[...polygon, polygon[0]]}
+                pathOptions={{ color: "#8b5cf6", weight: 4, opacity: 0.75, dashArray: "8 8" }}
+              />
+            )}
+
+            {drawMode === "polygon" && polygon.length > 2 && (
+              <Polygon
+                positions={polygon}
+                pathOptions={{ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.16, weight: 3 }}
+              />
+            )}
+
+            {drawMode === "circle" && circleCenter && (
+              <Circle
+                center={circleCenter}
+                radius={Math.max(0, Number(circleRadius))}
+                pathOptions={{ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.16, weight: 3 }}
+              />
+            )}
+          </FeatureGroup>
+        </MapContainer>
+      </div>
+    );
+  };
+
+  if (isMobile) {
+    return (
+      <MobileGeofenceView key={activePetId} petId={activePetId} selectedPet={selectedPet}
+        pets={demoPet ? [demoPet] : fallback.pet ? [...pets, fallback.pet] : pets}
+        onSelectPet={handlePetSelection} loadingPets={pendingPet}
+        loading={loading} error={loadError || (!demoPet && !selectedPet && (petLoadError || fallback.error) && "No se pudieron cargar las mascotas.")}
+        demo={Boolean(demoPet)} zones={activePetId === "all" ? storedGeofences : storedGeofences.filter(zone => String(zone.petId) === activePetId)}
+        limitReached={geofenceLimitReached} plan={plan} loadingPlan={loadingPlan} feedback={planFeedback}
+        creating={isCreatingGeofence} onStart={handleStartGeofence} onCancel={handleClearPolygon}
+        name={geofenceName} setName={setGeofenceName} mode={drawMode} setMode={handleDrawModeChange}
+        radius={circleRadius} setRadius={setCircleRadius} pointCount={polygon.length}
+        canSave={!loading && !loadingPlan && !loadError && !geofenceLimitReached && Boolean(geofenceName.trim()) &&
+          (drawMode === "circle" ? circleCenter && circleRadius >= 50 && circleRadius <= 2000 : polygon.length >= 3)}
+        saving={saving} onSave={handleSaveGeofence} onDelete={handleDeleteGeofence} renderMap={renderMap} />
+    );
+  }
+
   return (
     <div className={`firu-route-page geofence-page${isCreatingGeofence ? " is-creating" : ""}`}>
-      <div className="firu-mobile-only"><PageHeader title="Zonas seguras" /></div>
-      <div className="firu-geofence-intro firu-mobile-only"><h2>Protección donde más importa</h2><p>Recibe una alerta si tu mascota sale de las áreas configuradas.</p></div>
       <div className="firu-route-header">
         <h2>Geofence builder</h2>
         <p>
@@ -452,8 +620,7 @@ const CustomGeofence = () => {
       </Alert>
       {planFeedback && <Alert severity="error" sx={{ mb: 1.5 }}>{planFeedback}</Alert>}
 
-      <button type="button" className="firu-filter-toggle firu-mobile-only" aria-expanded={showFilters} onClick={() => setShowFilters(current => !current)}>Filtrar mascotas</button>
-      <div className={`firu-geofence-searchbar${showFilters ? " is-open" : ""}`}>
+      <div className="firu-geofence-searchbar">
         <input
           className="firu-geofence-search-input"
           placeholder="Search by city"
@@ -489,98 +656,7 @@ const CustomGeofence = () => {
       </div>
 
       <div className={`firu-route-map-shell map-style-${mapStyle}`}>
-        <div className="firu-map-canvas"><MapContainer
-          center={[6.235, -75.585]}
-          zoom={13}
-          zoomControl={false}
-          style={{ width: "100%", height: "100%" }}
-        >
-          <TileLayer
-            key={mapStyle}
-            url={activeMapStyle.url}
-            attribution={activeMapStyle.attribution}
-          />
-
-          <MapControls coordinates={storedGeofences.flatMap(geofence => geofence.type === "circle" ? [geofence.center] : geofence.coordinates)} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(current => current === "natural" ? "clean" : "natural")} />
-          <ClickHandler onClick={handleMapClick} />
-          <FitGeofences geofences={storedGeofences} isCreatingGeofence={isCreatingGeofence} />
-
-          <FeatureGroup>
-            {storedGeofences.map((geofence) =>
-              geofence.type === "circle" ? (
-                <Circle
-                  key={geofence.id}
-                  center={geofence.center}
-                  radius={geofence.radiusMeters}
-                  pathOptions={{ color: "#27b365", fillColor: "#63db7d", fillOpacity: 0.18, weight: 3 }}
-                >
-                  <Popup>
-                    <div className="firu-geofence-popup">
-                      <strong>{geofence.name}</strong>
-                      <span>{geofence.petName || "Pet"} · Circle · {Math.round(geofence.radiusMeters)} m</span>
-                      <button type="button" onClick={() => handleDeleteGeofence(geofence)}>
-                        Delete
-                      </button>
-                    </div>
-                  </Popup>
-                </Circle>
-              ) : (
-                <Polygon
-                  key={geofence.id}
-                  positions={geofence.coordinates}
-                  pathOptions={{ color: "#27b365", fillColor: "#63db7d", fillOpacity: 0.18, weight: 3 }}
-                >
-                  <Popup>
-                    <div className="firu-geofence-popup">
-                      <strong>{geofence.name}</strong>
-                      <span>{geofence.petName || "Pet"} · Polygon · {geofence.coordinates.length} points</span>
-                      <button type="button" onClick={() => handleDeleteGeofence(geofence)}>
-                        Delete
-                      </button>
-                    </div>
-                  </Popup>
-                </Polygon>
-              )
-            )}
-
-            {drawMode === "polygon" && polygon.length > 1 && (
-              <Polyline
-                positions={[...polygon, polygon[0]]}
-                pathOptions={{ color: "#8b5cf6", weight: 4, opacity: 0.75, dashArray: "8 8" }}
-              />
-            )}
-
-            {drawMode === "polygon" && polygon.length > 2 && (
-              <Polygon
-                positions={polygon}
-                pathOptions={{ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.16, weight: 3 }}
-              />
-            )}
-
-            {drawMode === "circle" && circleCenter && (
-              <Circle
-                center={circleCenter}
-                radius={circleRadius}
-                pathOptions={{ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.16, weight: 3 }}
-              />
-            )}
-          </FeatureGroup>
-        </MapContainer></div>
-
-        {isMobile && <div className="firu-mobile-zone-create firu-mobile-only">
-          <label>Mascota<select aria-label="Mascota para la zona segura" value={activePetId} onChange={handlePetFilterChange}><option value="all">Todas las mascotas</option>{filteredPets.map(pet => <option key={pet.id} value={pet.id}>{pet.name}</option>)}</select></label>
-          <button type="button" className="firu-primary-button" disabled={!filteredPets.length || loadingPets || (activePetId !== "all" && !selectedPet)} onClick={() => {
-            const targetPet = activePetId === "all" ? filteredPets[0] : selectedPet;
-            if (!targetPet) return;
-            const targetCount = storedGeofences.filter((geofence) => String(geofence.petId) === String(targetPet.id)).length;
-            if (!isAdmin && targetCount >= limits.geofencesPerPet) {
-              setPlanFeedback(`Tu plan ${plan} permite hasta ${limits.geofencesPerPet} geocercas para ${targetPet.name}.`);
-              return;
-            }
-            if (activePetId === "all") handlePetSelection(targetPet.id);
-            setPolygon([]); setCircleCenter(null); setIsCreatingGeofence(true);
-          }}><AddIcon />Nueva geocerca</button>
-        </div>}
+        {renderMap(storedGeofences)}
 
         <div className="firu-geofence-pets">
           <div className="firu-geofence-pets-title">Pets</div>
@@ -650,24 +726,23 @@ const CustomGeofence = () => {
             ))}
           </select>
           <button
-            style={isMobile ? { display: "none" } : undefined}
             className={`firu-route-tool firu-geofence-button ${isCreatingGeofence ? "active" : ""}`}
             onClick={handleStartGeofence}
             disabled={!selectedPet || geofenceLimitReached}
           >
-            {isMobile ? "Crear" : "Create"}
+            Create
           </button>
           <button
             className={`firu-route-tool firu-geofence-button ${drawMode === "polygon" ? "active" : ""}`}
             onClick={() => handleDrawModeChange("polygon")}
           >
-            {isMobile ? "Polígono" : "Polygon"}
+            Polygon
           </button>
           <button
             className={`firu-route-tool firu-geofence-button ${drawMode === "circle" ? "active" : ""}`}
             onClick={() => handleDrawModeChange("circle")}
           >
-            {isMobile ? "Círculo" : "Circle"}
+            Circle
           </button>
           <button
             className="firu-route-tool firu-geofence-button"
@@ -690,16 +765,16 @@ const CustomGeofence = () => {
           <button
             className="firu-route-tool firu-geofence-button"
             onClick={handleSaveGeofence}
-            disabled={!selectedPet || geofenceLimitReached || !isCreatingGeofence || (drawMode === "circle" ? !circleCenter : polygon.length < 3)}
+            disabled={saving || !selectedPet || geofenceLimitReached || !isCreatingGeofence || (drawMode === "circle" ? !circleCenter : polygon.length < 3)}
           >
-            {isMobile ? "Guardar" : "Save"}
+            Save
           </button>
           <button
             className="firu-route-tool firu-geofence-button"
             onClick={handleClearPolygon}
             disabled={!isMobile && (drawMode === "circle" ? !circleCenter : !polygon.length)}
           >
-            {isMobile ? "Cancelar" : "Clear"}
+            Clear
           </button>
         </div>
 
@@ -717,7 +792,6 @@ const CustomGeofence = () => {
             {!storedGeofences.length && <p className="firu-geofence-empty">Aún no hay zonas guardadas. Crea una para proteger a tu mascota.</p>}
             {storedGeofences.map((geofence) => (
               <div className="firu-geofence-list-row" key={geofence.id}>
-                <span className="firu-zone-icon firu-mobile-only"><HomeOutlinedIcon /></span>
                 <div>
                   <strong>{geofence.name}</strong>
                   <span>
@@ -728,7 +802,7 @@ const CustomGeofence = () => {
                   </span>
                 </div>
                 <button type="button" aria-label={`Eliminar zona ${geofence.name}`} onClick={() => handleDeleteGeofence(geofence)}>
-                  <span className="firu-desktop-only">Delete</span><DeleteOutlineIcon className="firu-mobile-only" />
+                  Delete
                 </button>
               </div>
             ))}

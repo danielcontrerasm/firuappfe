@@ -19,7 +19,8 @@ import {
   Typography,
   useMediaQuery,
 } from "@mui/material";
-import MobilePetRow from "../Pets/MobilePetRow.tsx";
+import MobilePetsDirectory from "./MobilePetsDirectory.tsx";
+import { extractPetDtos, normalizePetZone, PetZone, readPetBattery } from "../../services/petData.ts";
 import EntityListPage, { Column } from "./EntityListPage.tsx";
 import { petImageEndpoint, usePetImage } from "../../services/usePetImage.ts";
 import { buildApiUrl, buildAssetUrl } from "../../config/runtime";
@@ -51,6 +52,8 @@ export interface PetRow {
   status: PetStatus;
   lastSeen: string;
   battery?: number;
+  zoneStatus?: PetZone;
+  reportedAt?: string;
 }
 
 type SharedPersonDto = {
@@ -167,21 +170,6 @@ const getPetImageUrl = (dto: any) =>
   dto.image ??
   dto.imagePath;
 
-const extractPetDtos = (data: any): any[] => {
-  if (Array.isArray(data)) return data;
-  if (!data || typeof data !== "object") return [];
-  const collectionKeys = ["content", "items", "pets", "results", "rows", "payload", "records", "data"];
-  for (const key of collectionKeys) {
-    const value = data[key];
-    if (Array.isArray(value) && value.length) return value;
-    if (value && typeof value === "object") {
-      const nested = extractPetDtos(value);
-      if (nested.length) return nested;
-    }
-  }
-  return [];
-};
-
 const normalizePetStatus = (status: string): PetStatus => {
   const normalized = status.toLowerCase();
   return normalized === "lost" || normalized === "offline" ? normalized : "active";
@@ -199,7 +187,9 @@ const mapDtoToPetRow = (dto: any, fallback: PetRow = emptyPetDraft): PetRow => (
   imei: dto.imei ?? dto.IMEI ?? fallback.imei,
   terminalId: dto.terminalId ?? dto.terminal_id ?? dto.terminalID ?? fallback.terminalId,
   status: normalizePetStatus(dto.status ?? fallback.status),
-  battery: dto.batteryPercent ?? dto.batteryPercentage ?? dto.battery ?? fallback.battery,
+  zoneStatus: normalizePetZone(dto.zoneStatus ?? dto.status) ?? fallback.zoneStatus,
+  reportedAt: dto.lastLocation?.timestamp ?? dto.lastSeenAt ?? dto.lastReportAt ?? fallback.reportedAt,
+  battery: readPetBattery(dto) ?? fallback.battery,
   imageUrl: normalizeImageUrl(getPetImageUrl(dto)) ?? petImageEndpoint(dto.id) ?? fallback.imageUrl,
   lastSeen: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString() : fallback.lastSeen,
 });
@@ -279,7 +269,6 @@ const columns: Column<PetRow>[] = [
 const PetsListPage: React.FC = () => {
   const [pets, setPets] = useState<PetRow[]>([]);
   const isMobile = useMediaQuery("(max-width:899.95px)");
-  const [batteryByPetId, setBatteryByPetId] = useState<Record<string, number>>({});
   const [editingPet, setEditingPet] = useState<PetRow | null>(null);
   const [creatingPet, setCreatingPet] = useState<PetRow | null>(null);
   const [newPetImage, setNewPetImage] = useState<File | null>(null);
@@ -350,28 +339,6 @@ const PetsListPage: React.FC = () => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!isMobile) return;
-    const controller = new AbortController();
-    const token = localStorage.getItem("token");
-
-    axios.get<Array<{ petId: number; batteryPercent?: number }>>(buildApiUrl("/api/pets/locations"), {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      signal: controller.signal,
-    }).then(({ data }) => {
-      if (!controller.signal.aborted && Array.isArray(data)) {
-        const readings: Record<string, number> = {};
-        for (const { petId, batteryPercent } of data) {
-          if (typeof batteryPercent === "number") readings[petId] = batteryPercent;
-        }
-        setBatteryByPetId(readings);
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setBatteryByPetId({});
-    });
-    return () => controller.abort();
-  }, [isMobile]);
 
   const handleSaveEdit = async () => {
     if (!editingPet) return;
@@ -710,25 +677,21 @@ const PetsListPage: React.FC = () => {
     }
   };
 
+  const petActions = {
+    onCreate: () => { setCreatingPet(emptyPetDraft); setNewPetImage(null); },
+    onEdit: (pet: PetRow) => { setEditImageStatus(""); setEditPetImage(null); setEditingPet(pet); },
+    onShare: handleOpenShare,
+    onTemporaryAccess: handleOpenTemporaryAccess,
+    onDelete: handleDeletePet,
+  };
+
   return (
     <>
       {petFeedback && <Alert severity={petFeedback.severity} sx={{ mb: 1.5 }} onClose={() => setPetFeedback(null)}>{petFeedback.message}</Alert>}
-      <EntityListPage<PetRow>
+      {isMobile ? <MobilePetsDirectory rows={pets} loading={loadingPets} {...petActions} /> : <EntityListPage<PetRow>
         title={loadingPets ? "Mis mascotas · Cargando…" : "Mis mascotas"}
         columns={columns}
         rows={pets}
-        renderMobileRow={(row, actionProps) => (
-          <MobilePetRow
-            petId={row.id}
-            name={row.name}
-            imageUrl={row.imageUrl}
-            breed={row.race || row.type}
-            status={row.status}
-            battery={batteryByPetId[row.id] ?? row.battery}
-            aria-label={`Acciones de ${row.name}`}
-            {...actionProps}
-          />
-        )}
         searchField="name"
         searchPlaceholder="Buscar mascota"
         filterLabel="Estado"
@@ -738,19 +701,8 @@ const PetsListPage: React.FC = () => {
           { label: "Perdidas", value: "lost" },
           { label: "Sin conexión", value: "offline" },
         ]}
-        onCreate={() => {
-          setCreatingPet(emptyPetDraft);
-          setNewPetImage(null);
-        }}
-        onEdit={(row) => {
-          setEditImageStatus("");
-          setEditPetImage(null);
-          setEditingPet(row);
-        }}
-        onShare={handleOpenShare}
-        onTemporaryAccess={handleOpenTemporaryAccess}
-        onDelete={handleDeletePet}
-      />
+        {...petActions}
+      />}
 
       <Dialog
         open={Boolean(creatingPet)}

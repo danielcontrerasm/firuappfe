@@ -7,11 +7,13 @@ import MyLocationIcon from "@mui/icons-material/MyLocation";
 import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import NearMeOutlinedIcon from "@mui/icons-material/NearMeOutlined";
 
-export default function MapControls({ coordinates = [], onToggleLayer, cleanLayer = false, compact = false }: {
+export default function MapControls({ coordinates = [], onToggleLayer, cleanLayer = false, compact = false, tracking = false, onRecenter }: {
   coordinates?: number[][];
   onToggleLayer: () => void;
   cleanLayer?: boolean;
   compact?: boolean;
+  tracking?: boolean;
+  onRecenter?: () => void;
 }) {
   const map = useMap();
   const controls = useRef<HTMLDivElement>(null);
@@ -51,11 +53,13 @@ export default function MapControls({ coordinates = [], onToggleLayer, cleanLaye
 
   return (
     <div className="firu-map-controls" ref={controls} role="group" aria-label="Controles del mapa">
-      <button type="button" aria-label="Acercar mapa" onClick={() => map.zoomIn()}><AddIcon /></button>
-      <button type="button" aria-label="Alejar mapa" onClick={() => map.zoomOut()}><RemoveIcon /></button>
-      <button type="button" aria-label="Centrar mapa" onClick={recenter}><MyLocationIcon /></button>
-      {!compact && <button type="button" aria-label="Cambiar capa del mapa" aria-pressed={cleanLayer} onClick={onToggleLayer}><LayersOutlinedIcon /></button>}
-      {!compact && <button type="button" aria-label="Ir a mi ubicación" disabled={locating} onClick={locate}><NearMeOutlinedIcon /></button>}
+      {!tracking && <>
+        <button type="button" aria-label="Acercar mapa" onClick={() => map.zoomIn()}><AddIcon /></button>
+        <button type="button" aria-label="Alejar mapa" onClick={() => map.zoomOut()}><RemoveIcon /></button>
+      </>}
+      {(tracking || !compact) && <button type="button" aria-label="Cambiar capa del mapa" aria-pressed={cleanLayer} onClick={onToggleLayer}><LayersOutlinedIcon /></button>}
+      <button type="button" aria-label="Centrar mapa" onClick={onRecenter || recenter}><MyLocationIcon /></button>
+      {!tracking && !compact && <button type="button" aria-label="Ir a mi ubicación" disabled={locating} onClick={locate}><NearMeOutlinedIcon /></button>}
       {error && <div className="firu-map-error" role="status">{error}<button type="button" aria-label="Cerrar aviso" onClick={() => setError("")}>×</button></div>}
     </div>
   );

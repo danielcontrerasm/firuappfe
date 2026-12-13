@@ -1,22 +1,27 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import { useMap, useMapEvents } from "react-leaflet";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import CustomGeofence from "./CustomGeofence";
 
-jest.mock("axios", () => ({ get: jest.fn() }));
-jest.mock("react-router-dom", () => ({ useSearchParams: jest.fn() }), { virtual: true });
+jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
+jest.mock("react-router-dom", () => ({
+  useSearchParams: jest.fn(),
+  useLocation: jest.fn(),
+  Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
+}), { virtual: true });
 jest.mock("react-leaflet", () => {
   const React = require("react");
   const Container = ({ children }) => <div>{children}</div>;
   return {
     useMap: jest.fn(),
     useMapEvents: jest.fn(),
-    MapContainer: Container,
+    MapContainer: ({ center, children }) => <div data-testid="zone-map" data-center={JSON.stringify(center)}>{children}</div>,
     FeatureGroup: Container,
     TileLayer: () => null,
     Circle: () => null,
+    CircleMarker: () => null,
     Polygon: () => null,
     Polyline: () => null,
     Popup: Container,
@@ -36,6 +41,7 @@ let map;
 beforeEach(() => {
   map = { fitBounds: jest.fn(), setView: jest.fn() };
   useMap.mockReturnValue(map);
+  useLocation.mockReturnValue({ pathname: "/geofence" });
   useSearchParams.mockReturnValue([new URLSearchParams("petId=1"), jest.fn()]);
   axios.get.mockImplementation((url) => Promise.resolve({
     data: url.endsWith("/api/pets") ? pets : savedGeofences,
@@ -144,4 +150,114 @@ test("does not interrupt drawing when saved geofences finish loading", async () 
 
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(map.fitBounds).toHaveBeenCalled();
+});
+
+describe("mobile safe zones", () => {
+  const oldMatchMedia = window.matchMedia;
+  const rocky = { id: 4, name: "Rocky" };
+  const home = { id: 2, petId: 4, name: "Casa", type: "circle", centerLat: 6.24, centerLng: -75.58, radiusMeters: 300 };
+
+  beforeEach(() => {
+    window.matchMedia = query => ({
+      matches: query === "(max-width:899.95px)", media: query,
+      addEventListener: jest.fn(), removeEventListener: jest.fn(),
+    });
+    useSearchParams.mockReturnValue([new URLSearchParams("petId=4"), jest.fn()]);
+  });
+  afterEach(() => { window.matchMedia = oldMatchMedia; });
+
+  test("keeps the linked pet selected while loading and expands only that pet's zone", async () => {
+    let resolvePets;
+    axios.get.mockImplementation(url => url.endsWith("/api/pets")
+      ? new Promise(resolve => { resolvePets = resolve; })
+      : Promise.resolve({ data: [home, ...savedGeofences] }));
+    render(<CustomGeofence />);
+    expect(screen.getByRole("combobox")).toHaveValue("4");
+    expect(screen.getByRole("link", { name: "Volver al mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4");
+    await act(async () => { resolvePets({ data: [...pets, rocky] }); });
+    expect(screen.getByRole("option", { name: "Rocky" }).selected).toBe(true);
+    expect(screen.queryByText("Home")).not.toBeInTheDocument();
+    expect(screen.getByText("Zona segura · 300 m")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Controles del mapa" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver Casa en el mapa" }));
+    expect(screen.getByRole("group", { name: "Controles del mapa" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(axios.get.mock.calls.filter(([url]) => url.includes("/api/geofences/"))).toHaveLength(1);
+    expect(axios.get.mock.calls.at(-1)[0]).toMatch(/\/api\/geofences\/4$/);
+  });
+
+  test("resolves a map-only pet before requesting its own safe zones", async () => {
+    axios.get.mockImplementation(url => Promise.resolve({ data: url.endsWith("/api/pets") ? pets
+      : url.endsWith("/locations") ? [{ petId: 4, petName: "Rocky", latitude: 6.24, longitude: -75.58 }]
+      : [home] }));
+    render(<CustomGeofence />);
+    expect(await screen.findByRole("button", { name: "Ver Casa en el mapa" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Rocky" }).selected).toBe(true);
+    expect(axios.get.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      "/api/pets", "/api/pets/locations", "/api/geofences/4",
+    ]);
+  });
+
+  test("saves a circle with the linked pet and returns to its list", async () => {
+    axios.get.mockImplementation(url => Promise.resolve({ data: url.endsWith("/api/pets") ? [...pets, rocky] : [] }));
+    useLocation.mockReturnValue({ pathname: "/geofence", state: { petLocation: { petId: "4", latitude: 4.67, longitude: -74.05 } } });
+    axios.post.mockResolvedValue({ data: { ...home, name: "Casa abuelos", radiusMeters: 250 } });
+    render(<CustomGeofence />);
+    await screen.findByText("Rocky aún no tiene zonas seguras.");
+    fireEvent.click(screen.getByRole("button", { name: "Nueva geocerca" }));
+    expect(screen.getByTestId("zone-map")).toHaveAttribute("data-center", "[4.67,-74.05]");
+    fireEvent.change(screen.getByLabelText("Nombre de la zona"), { target: { value: "Casa abuelos" } });
+    fireEvent.change(screen.getByLabelText("Radio (metros)"), { target: { value: "250" } });
+    clickMap(home.centerLat, home.centerLng);
+    fireEvent.click(screen.getByRole("button", { name: "Guardar zona" }));
+    expect(await screen.findByRole("button", { name: "Ver Casa abuelos en el mapa" })).toBeInTheDocument();
+    expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/api\/geofences\/circle\/4$/),
+      { petId: 4, type: "circle", name: "Casa abuelos", radiusMeters: 250, centerLat: home.centerLat, centerLng: home.centerLng },
+      expect.anything());
+  });
+
+  test("enforces the pet's plan limit and reopens creation after deleting the chosen zone", async () => {
+    const saved = [home, { ...home, id: 3, name: "Parque" }, { ...home, id: 4, name: "Trabajo" }];
+    axios.get.mockImplementation(url => Promise.resolve({ data: url.endsWith("/api/pets") ? [rocky] : saved }));
+    axios.delete.mockResolvedValue({ data: null });
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      render(<CustomGeofence />);
+      fireEvent.click(await screen.findByRole("button", { name: "Ver Parque en el mapa" }));
+      expect(screen.getByRole("button", { name: "Nueva geocerca" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar zona" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Nueva geocerca" })).toBeEnabled());
+      expect(axios.delete).toHaveBeenCalledWith(expect.stringMatching(/\/api\/geofences\/4\/3$/), expect.anything());
+      expect(screen.queryByText("Parque")).not.toBeInTheDocument();
+      expect(screen.getByText("Trabajo")).toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  test("discards an unfinished zone when browser navigation changes the selected pet", async () => {
+    axios.get.mockImplementation(url => Promise.resolve({ data: url.endsWith("/api/pets") ? [...pets, rocky] : [] }));
+    const { rerender } = render(<CustomGeofence />);
+    await screen.findByText("Rocky aún no tiene zonas seguras.");
+    fireEvent.click(screen.getByRole("button", { name: "Nueva geocerca" }));
+    clickMap(home.centerLat, home.centerLng);
+    expect(screen.getByRole("button", { name: "Guardar zona" })).toBeEnabled();
+    useSearchParams.mockReturnValue([new URLSearchParams("petId=1"), jest.fn()]);
+    rerender(<CustomGeofence />);
+    await screen.findByText("Peluche aún no tiene zonas seguras.");
+    expect(screen.queryByRole("button", { name: "Guardar zona" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Nueva geocerca" }));
+    expect(screen.getByRole("button", { name: "Guardar zona" })).toBeDisabled();
+  });
+
+  test("opens a demo collar's zone in read-only mode without pet or geofence requests", async () => {
+    useSearchParams.mockReturnValue([new URLSearchParams("petId=mock-3"), jest.fn()]);
+    render(<CustomGeofence />);
+    await waitFor(() => expect(screen.getByText("Zona segura · 520 m")).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "Ver Zona de demostración en el mapa" }));
+    expect(screen.getByRole("group", { name: "Controles del mapa" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver al mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=mock-3");
+    expect(screen.queryByRole("button", { name: /Eliminar|Nueva geocerca/ })).not.toBeInTheDocument();
+    expect(axios.get).not.toHaveBeenCalled();
+  });
 });

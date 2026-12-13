@@ -1,0 +1,128 @@
+.firu-section-topbar, .firu-map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.firu-section-topbar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 6px;
+}
+.firu-section-topbar .firu-brand, .firu-map-toolbar .firu-brand {
+  width: auto;
+  justify-self: center;
+  gap: 5px;
+}
+.firu-section-topbar .firu-brand-horizontal .firu-brand-mark, .firu-map-toolbar .firu-brand-horizontal .firu-brand-mark {
+  clip-path: inset(0 0 3px);
+  width: 57px; height: 42px; flex-basis: 57px;
+}
+.firu-section-topbar .firu-brand-horizontal .firu-brand-mark .firu-brand-image, .firu-map-toolbar .firu-brand-horizontal .firu-brand-mark .firu-brand-image {
+  width: 80px; height: 80px; left: -6px; top: -1px;
+}
+.firu-section-topbar .firu-brand-horizontal .firu-brand-wordmark, .firu-map-toolbar .firu-brand-horizontal .firu-brand-wordmark {
+  font-size: 24px; font-weight: 750; letter-spacing: -.9px;
+}
+.firu-section-back, .firu-section-action > button, .firu-tracker-bell, .firu-tracker-profile {
+  display: grid; place-items: center;
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  border: 1px solid #e1ebeb; background: #fff; color: #102943;
+  box-shadow: 0 2px 8px #1c40451c;
+  text-decoration: none; cursor: pointer;
+}
+.firu-section-back svg, .firu-section-action > button svg, .firu-tracker-bell svg { font-size: 24px; }
+.firu-tracker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%; height: 100vh; height: 100dvh;
+  min-height: 430px;
+  overflow: hidden; isolation: isolate;
+  background: #edf3f1; color: #102943;
+}
+.firu-tracker-map { flex: 1; min-height: 0; position: relative; isolation: isolate; }
+.firu-tracker-map .firu-live-map { width: 100%; height: 100%; min-height: 0; }
+.firu-tracker-map .leaflet-container { border-radius: 0; }
+.firu-tracker-overlay {
+  position: absolute; z-index: 2; top: 0; left: 0; right: 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 0;
+  background: linear-gradient(to bottom, #ffffffef, #ffffffe3 40%, #ffffff00);
+  pointer-events: none;
+}
+.firu-map-toolbar { min-height: 45px; margin: 0 5px 10px; }
+.firu-map-toolbar > *, .firu-pet-picker { pointer-events: auto; }
+.firu-tracker-brand { text-decoration: none; margin-right: auto; }
+.firu-tracker-profile { overflow: hidden; background: #e0efeb; }
+.firu-tracker-profile .MuiAvatar-root { background: #d9eeea; color: #32746c; width: 100%; height: 100%; }
+.firu-tracker-bell { position: relative; }
+.firu-tracker-bell i { position: absolute; top: 5px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #f6a900; border: 1px solid white; }
+.firu-pet-picker {
+  display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
+  padding: 8px 8px 10px; border-radius: 22px; background: #fffffff7;
+  border: 1px solid #e5ecea; box-shadow: 0 4px 14px #142f411c;
+}
+.firu-pet-picker button {
+  flex: 1 0 18%; min-width: 56px; max-width: 96px;
+  display: grid; gap: 4px; justify-items: center; align-content: start;
+  border: 0; padding: 0; background: none; color: #102945;
+  font: inherit; font-weight: 600; font-size: 13px; line-height: 1.2; cursor: pointer;
+}
+.firu-pet-picker button > span:last-child { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.firu-pet-picker button[aria-pressed=true] { color: #007c70; font-weight: 750; }
+.firu-picker-photo {
+  display: grid; place-items: center; width: 59px; height: 59px;
+  padding: 3px; border: 2px solid transparent; border-radius: 50%;
+}
+.firu-pet-picker button[aria-pressed=true] .firu-picker-photo { border-color: #008477; }
+.firu-picker-photo .firu-pet-photo.MuiAvatar-root { width: 100%; height: 100%; }
+.firu-picker-all svg { width: 100%; height: 100%; padding: 11px; border-radius: 50%; background: #e1e8ec; color: #364e65; }
+.firu-location-sheet {
+  position: relative; z-index: 1; flex: 0 0 auto; max-height: 52dvh; overflow: auto;
+  padding: 0 17px calc(15px + env(safe-area-inset-bottom, 0px));
+  margin-top: -12px; background: white; border-radius: 30px 30px 0 0;
+  box-shadow: 0 -3px 19px #1c3b4614;
+}
+.firu-sheet-grip { width: 88px; height: 29px; display: grid; place-items: center; margin: 0 auto; }
+.firu-sheet-grip span { width: 37px; height: 5px; background: #bdc3cd; border-radius: 6px; }
+.firu-location-title { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.firu-location-title h1, .firu-overview-heading h1 { margin: 0; font-size: 26px; line-height: 1.12; letter-spacing: -.9px; overflow-wrap: anywhere; }
+.firu-location-title .firu-collar-battery { margin-left: auto; padding-right: 2px; }
+.firu-fix-info { display: flex; flex-direction: column-reverse; gap: 6px; margin: 12px 4px 17px; }
+.firu-fix-info.is-online { flex-direction: column; }
+.firu-fix-info p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; color: #617084; line-height: 1.25; }
+.firu-fix-info.is-online .firu-fix-place, .firu-fix-info:not(.is-online) .firu-fix-age { color: #102943; font-weight: 620; }
+.firu-fix-info svg { font-size: 17px; flex-shrink: 0; }
+.firu-fix-age i { display: inline-block; width: 11px; height: 11px; margin: 0 3px; border-radius: 50%; background: #16a73b; }
+.firu-location-actions { display: grid; grid-template-columns: minmax(0, 1fr) 61px; gap: 9px; }
+.firu-directions, .firu-share-location {
+  display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 48px;
+  text-decoration: none; border: 0; border-radius: 15px; cursor: pointer;
+}
+.firu-directions { background: #008277; color: white; font-size: 18px; font-weight: 700; }
+.firu-share-location { background: #d8f2ed; color: #007e72; }
+.firu-directions[aria-disabled=true], .firu-share-location:disabled { opacity: .52; cursor: default; }
+.firu-location-tools { display: grid; grid-template-columns: repeat(3,1fr); padding: 11px 0 4px; }
+.firu-location-tools > * {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 58px;
+  background: transparent; text-decoration: none; border: 0; color: #102943; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.firu-location-tools > * + *::before { content: ''; position: absolute; left: 0; top: 15%; height: 70%; width: 1px; background: #d7dcdf; }
+.firu-location-tools svg { font-size: 28px; color: #007f73; }
+.firu-location-tools button[aria-pressed=true] { background: #e2f4ef; border-radius: 12px; }
+.firu-tracker-note { position: absolute; left: 10px; right: 68px; bottom: 24px; z-index: 900; background: white; border-radius: 12px; padding: 10px; font-size: 13px; box-shadow: 0 2px 9px #1232; }
+.firu-share-message, .firu-share-url { margin: 6px 0 0; font-size: 13px; color: #28645d; }
+.firu-share-url { width: 100%; padding: 9px; border: 1px solid #c5dcda; border-radius: 8px; }
+.firu-overview-sheet { max-height: 41dvh; }
+.firu-overview-heading { display: flex; gap: 8px; align-items: center; }
+.firu-overview-heading h1 { font-size: 22px; flex: 1; }
+.firu-overview-heading a, .firu-overview-empty a { color: #007a70; text-decoration: none; font-size: 14px; font-weight: 650; }
+.firu-overview-heading button { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #e8f4f1; cursor: pointer; color: #007a70; }
+.firu-overview-empty { color: #607181; font-size: 14px; padding-bottom: 8px; }
+@media (max-height: 550px) {
+  .firu-tracker { min-height: 0; }
+  .firu-tracker-overlay { padding-top: max(3px,env(safe-area-inset-top)); }
+  .firu-map-toolbar { min-height: 35px; margin-bottom: 2px; }
+  .firu-picker-photo { width: 37px; height: 37px; padding: 1px; }
+  .firu-pet-picker { padding: 3px 8px; }
+  .firu-location-sheet { max-height: 45dvh; }
+}

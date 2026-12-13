@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert } from "@mui/material";
+import { Alert, useMediaQuery } from "@mui/material";
 import { MapContainer, Marker, Polyline, Popup, TileLayer } from "react-leaflet";
 import L from "leaflet";
 import axios from "axios";
@@ -7,10 +7,14 @@ import { CenterRouteMap, normalizeRouteLocations } from "./routeMapUtils";
 import FiruappPetsList from "../Dashboard/ui/FiruappPetList.tsx";
 import "./routeMapStyles.css";
 import MapControls from "./MapControls.tsx";
-import PageHeader from "../Dashboard/ui/PageHeader.tsx";
+import { useSearchParams } from "react-router-dom";
+import MobileTrailMarkers from "./MobileTrailMarkers";
+import MobileRouteHistory from "./MobileRouteHistory";
+import { demoPets } from "../Dashboard/ui/dashboardDemoData.ts";
 import { buildApiUrl } from "../../config/runtime";
 import { isOwnedByCurrentUser } from "../../services/auth.ts";
-import { extractPetDtos } from "../../services/petData.ts";
+import { extractPetDtos, normalizePetZone, readPetBattery } from "../../services/petData.ts";
+import { useMapPetFallback } from "../../services/useMapPetFallback.ts";
 import { getApiErrorMessage } from "../../config/plans.ts";
 import { usePlan } from "../../context/PlanContext.tsx";
 import { downloadPetReport } from "../../services/currentUser.ts";
@@ -147,12 +151,14 @@ const mapDtoToRoutePet = (dto) => {
     name: dto.name || "Unnamed pet",
     status: normalizePetStatus(dto.status),
     ownerName: dto.ownerName || dto.owner?.name || "",
-    breed: dto.race || dto.type || "Tracked pet",
+    breed: dto.breed || dto.race || dto.type,
+    zoneStatus: normalizePetZone(dto.zoneStatus ?? dto.status),
+    reportedAt: dto.lastLocation?.timestamp ?? dto.lastSeenAt ?? dto.lastReportAt,
     race: dto.race,
     age: dto.age != null ? `${dto.age} years` : undefined,
     weight: dto.weight != null ? `${dto.weight} kg` : undefined,
     imageUrl: dto.imageUrl || dto.avatarUrl || dto.photoUrl || dto.petImageUrl || dto.image || dto.imagePath,
-    battery: dto.batteryPercent ?? dto.batteryPercentage ?? dto.battery,
+    battery: readPetBattery(dto),
     signal: "Good",
     speed: "0.0 km/h",
   };
@@ -167,12 +173,15 @@ const createRoutePointIcon = (index) => L.divIcon({
 });
 
 const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
-  const initialPetId = new URLSearchParams(window.location.search).get("petId");
+  const mobile = useMediaQuery("(max-width:899.95px)");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedPetId = searchParams.get("petId");
+  const demoPet = mobile ? demoPets.find(pet => pet.id === linkedPetId) : undefined;
   const [routePets, setRoutePets] = useState([]);
   const [routePoints, setRoutePoints] = useState([]);
-  const [selectedPetId, setSelectedPetId] = useState(null);
   const [mapStyle, setMapStyle] = useState("clean");
   const [loadingPets, setLoadingPets] = useState(true);
+  const [petLoadError, setPetLoadError] = useState(false);
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [loadingWalkDistance, setLoadingWalkDistance] = useState(false);
   const [routeRange, setRouteRange] = useState({ from: "", to: "" });
@@ -184,16 +193,25 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
 
   const activeMapStyle = mapStyles[mapStyle];
 
-  const selectedPet = useMemo(
-    () => routePets.find((pet) => pet.id === selectedPetId),
-    [routePets, selectedPetId]
-  );
+  const directoryPet = routePets.find(pet => pet.id === linkedPetId);
+  const fallback = useMapPetFallback(linkedPetId, mobile && !demoPet && !loadingPets && !directoryPet, `${apiBaseUrl}/locations`);
+  const mapPet = useMemo(() => fallback.pet && mapDtoToRoutePet(fallback.pet), [fallback.pet]);
+  const selectedPet = demoPet || directoryPet || mapPet;
+  const extraPet = demoPet || mapPet;
+  const selectedPetId = selectedPet?.id;
+  const selectPet = id => {
+    const params = new URLSearchParams(searchParams);
+    if (id) params.set("petId", id);
+    else params.delete("petId");
+    setSearchParams(params);
+  };
 
   useEffect(() => {
     let cancelled = false;
 
     const fetchPets = async () => {
       setLoadingPets(true);
+      setPetLoadError(false);
       try {
         const token = localStorage.getItem("token");
         const response = await axios.get(apiBaseUrl, {
@@ -211,6 +229,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
         console.error("Error fetching route pets:", error);
         if (!cancelled) {
           setRoutePets([]);
+          setPetLoadError(true);
         }
       } finally {
         if (!cancelled) {
@@ -227,17 +246,11 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   }, [apiBaseUrl]);
 
   useEffect(() => {
-    setSelectedPetId((currentSelectedId) =>
-      routePets.some((pet) => pet.id === currentSelectedId) ? currentSelectedId : (routePets.find(pet => pet.id === initialPetId)?.id || null)
-    );
-  }, [routePets, initialPetId]);
-
-  useEffect(() => {
-    if (!selectedPetId) {
+    if (!selectedPetId || demoPet) {
       setRoutePoints([]);
       setLoadingRoute(false);
       setAppliedRouteRange(null);
-      setWalkDistanceWeek(normalizeWalkDistanceWeek([]));
+      setRouteFeedback(null);
       return;
     }
 
@@ -245,23 +258,36 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
 
     const fetchPetRoute = async () => {
       setLoadingRoute(true);
+      setRoutePoints([]);
+      setRouteFeedback(null);
       try {
         const token = localStorage.getItem("token");
-        const params =
-          appliedRouteRange?.from && appliedRouteRange?.to
-            ? new URLSearchParams({
-                from: toRouteRangeParam(appliedRouteRange.from),
-                to: toRouteRangeParam(appliedRouteRange.to),
-              })
-            : null;
-        const endpoint = params
-          ? `${apiBaseUrl}/${selectedPetId}/route/range?${params.toString()}`
-          : `${apiBaseUrl}/${selectedPetId}/route`;
+        let range = appliedRouteRange;
+        if (mobile && !range) {
+          const to = new Date();
+          const from = new Date(to);
+          from.setHours(0, 0, 0, 0);
+          range = { from, to };
+        }
+        const params = range ? new URLSearchParams({ from: toRouteRangeParam(range.from), to: toRouteRangeParam(range.to) }) : null;
+        const petUrl = `${apiBaseUrl}/${encodeURIComponent(selectedPetId)}`;
+        const endpoint = params ? `${petUrl}/route/range?${params.toString()}` : `${petUrl}/route`;
         const response = await axios.get(endpoint, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
 
-        const normalizedRoutePoints = normalizeRouteLocations(response.data).map((point) => ({
+        const from = range ? new Date(range.from).getTime() : null;
+        const to = range ? new Date(range.to).getTime() : null;
+        const points = normalizeRouteLocations(response.data).filter(point => {
+          if (point.petId != null && String(point.petId) !== selectedPetId) return false;
+          if (Math.abs(point.latitude) > 90 || Math.abs(point.longitude) > 180) return false;
+          const time = Date.parse(point.timestamp);
+          return !mobile || !range || !Number.isFinite(time) || (time >= from && time <= to);
+        });
+        if (points.every(point => Number.isFinite(Date.parse(point.timestamp)))) {
+          points.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        }
+        const normalizedRoutePoints = points.map((point) => ({
           ...point,
           petId: selectedPetId,
           petName: point.petName || selectedPet?.name || "Unknown",
@@ -283,10 +309,11 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, appliedRouteRange, selectedPet?.name, selectedPetId]);
+  }, [apiBaseUrl, appliedRouteRange, demoPet, mobile, selectedPet?.name, selectedPetId]);
 
   useEffect(() => {
-    if (!selectedPetId) {
+    if (!selectedPetId || demoPet) {
+      setLoadingWalkDistance(false);
       setWalkDistanceWeek(normalizeWalkDistanceWeek([]));
       return;
     }
@@ -297,7 +324,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
       setLoadingWalkDistance(true);
       try {
         const token = localStorage.getItem("token");
-        const response = await axios.get(`${apiBaseUrl}/${selectedPetId}/walk-distance/week`, {
+        const response = await axios.get(`${apiBaseUrl}/${encodeURIComponent(selectedPetId)}/walk-distance/week`, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
 
@@ -321,7 +348,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, selectedPetId]);
+  }, [apiBaseUrl, demoPet, selectedPetId]);
 
   const weeklyWalkDistanceTotal = useMemo(
     () => walkDistanceWeek.reduce((total, day) => total + day.distanceKm, 0),
@@ -331,17 +358,17 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   const handleApplyRouteRange = () => {
     setRouteFeedback(null);
     if (!selectedPetId) {
-      alert("Select a pet before searching route positions.");
+      setRouteFeedback({ severity: "warning", message: "Selecciona una mascota para consultar el recorrido." });
       return;
     }
 
     if (!routeRange.from || !routeRange.to) {
-      alert("Select both From and To times.");
+      setRouteFeedback({ severity: "warning", message: "Selecciona el inicio y el fin del recorrido." });
       return;
     }
 
     if (new Date(routeRange.from).getTime() > new Date(routeRange.to).getTime()) {
-      alert("From must be before To.");
+      setRouteFeedback({ severity: "warning", message: "El inicio debe ser anterior al fin del recorrido." });
       return;
     }
 
@@ -352,9 +379,11 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     }
 
     setAppliedRouteRange(routeRange);
+    return true;
   };
 
   const handleClearRouteRange = () => {
+    setRouteFeedback(null);
     setRouteRange({ from: "", to: "" });
     setAppliedRouteRange(null);
   };
@@ -369,8 +398,8 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   };
 
   const handleExport = async (format) => {
-    if (!selectedPetId) {
-      setRouteFeedback({ severity: "warning", message: "Selecciona una mascota antes de descargar el reporte." });
+    if (!selectedPetId || demoPet) {
+      setRouteFeedback({ severity: "warning", message: "Selecciona una mascota registrada antes de descargar el reporte." });
       return;
     }
     if (!canExportReports) {
@@ -394,10 +423,8 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
     ? appliedRouteRange.presetLabel ? `Last ${appliedRouteRange.presetLabel}` : "Selected time range"
     : "Last 3 hours";
 
-  const routeCoords = useMemo(
-    () => routePoints.map((point) => [point.latitude, point.longitude]),
-    [routePoints]
-  );
+  const selectedPoints = useMemo(() => routePoints.filter(point => point.petId === selectedPetId), [routePoints, selectedPetId]);
+  const routeCoords = useMemo(() => selectedPoints.map(point => [point.latitude, point.longitude]), [selectedPoints]);
 
   const selectedRoute = useMemo(
     () =>
@@ -405,18 +432,81 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
         ? {
             petId: selectedPetId,
             petName: selectedPet?.name || "Unknown",
-            points: routePoints,
+            points: selectedPoints,
             coords: routeCoords,
           }
         : null,
-    [routeCoords, routePoints, selectedPet?.name, selectedPetId]
+    [routeCoords, selectedPoints, selectedPet?.name, selectedPetId]
   );
 
+  const routeMap = (
+    <MapContainer
+      center={[6.235, -75.585]}
+      zoom={13}
+      zoomControl={false}
+      style={{ height: "100%", width: "100%" }}
+    >
+      <TileLayer
+        key={mapStyle}
+        url={activeMapStyle.url}
+        attribution={activeMapStyle.attribution}
+      />
+
+      <CenterRouteMap coords={routeCoords} />
+      <MapControls coordinates={routeCoords} compact={mobile} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(current => current === "natural" ? "clean" : "natural")} />
+
+      {selectedRoute?.coords.length > 1 && (
+        <Polyline
+          positions={selectedRoute.coords}
+          pathOptions={{ color: "#14b8a6", weight: 5, opacity: 0.9 }}
+        />
+      )}
+
+      {mobile && selectedPet
+        ? <MobileTrailMarkers key={selectedPetId} points={selectedPoints} pet={selectedPet} numberedIcon={createRoutePointIcon} />
+        : selectedRoute?.points.map((point, pointIndex) => (
+        <Marker
+          key={`${selectedRoute.petId}-${point.latitude}-${point.longitude}-${pointIndex}`}
+          position={[point.latitude, point.longitude]}
+          icon={createRoutePointIcon(pointIndex)}
+        >
+          <Popup>
+            <strong>{selectedRoute.petName}</strong>
+            <br />
+            Point #{pointIndex + 1}
+            <br />
+            Lat: {point.latitude.toFixed(5)}, Lng:{" "}
+            {point.longitude.toFixed(5)}
+            {point.timestamp && (
+              <>
+                <br />
+                {new Date(point.timestamp).toLocaleString()}
+              </>
+            )}
+          </Popup>
+        </Marker>
+      ))}
+    </MapContainer>
+  );
+
+  if (mobile) {
+    return (
+      <MobileRouteHistory
+        pet={selectedPet} pets={extraPet ? [extraPet, ...routePets] : routePets} onSelectPet={selectPet}
+        linkedPetId={linkedPetId} loadingPets={loadingPets || fallback.loading} petLoadError={petLoadError || fallback.error} loadingRoute={loadingRoute} map={routeMap} coords={routeCoords}
+        mapStyle={mapStyle} onToggleLayer={() => setMapStyle(current => current === "clean" ? "natural" : "clean")}
+        demo={Boolean(demoPet)} reportsUrl={`${apiBaseUrl}/locations`}
+        periods={recentRoutePeriods} range={routeRange} setRange={setRouteRange} appliedRange={appliedRouteRange}
+        onPreset={handleRecentRoutePeriod} onApply={handleApplyRouteRange} onClear={handleClearRouteRange}
+        feedback={routeFeedback} onExport={handleExport} exporting={exportingFormat} canExport={canExportReports}
+        historyDays={isAdmin ? undefined : limits.historyDays}
+        week={walkDistanceWeek} weekTotal={weeklyWalkDistanceTotal} loadingWeek={loadingWalkDistance}
+      />
+    );
+  }
 
   return (
     <div className="firu-route-page firu-history-page">
-      <div className="firu-mobile-only"><PageHeader title="Historial" /></div>
-      <div className="firu-history-intro firu-mobile-only"><h2>{selectedPet ? `Recorrido de ${selectedPet.name}` : 'Los pasos de tu mascota'}</h2><p>Selecciona una mascota para ver sus últimas posiciones.</p></div>
       <div className="firu-route-header">
         <h2>Movement trail · {routePeriodLabel}</h2>
         <p>
@@ -435,55 +525,10 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
         <div className="firu-history-pets"><FiruappPetsList
           pets={routePets}
           selectedId={selectedPetId || undefined}
-          onSelect={setSelectedPetId}
+          onSelect={selectPet}
         /></div>
 
-        <div className="firu-map-canvas"><MapContainer
-          center={[6.235, -75.585]}
-          zoom={13}
-          zoomControl={false}
-          style={{ height: "100%", width: "100%" }}
-        >
-          <TileLayer
-            key={mapStyle}
-            url={activeMapStyle.url}
-            attribution={activeMapStyle.attribution}
-          />
-
-          <CenterRouteMap coords={routeCoords} />
-          <MapControls coordinates={routeCoords} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(current => current === "natural" ? "clean" : "natural")} />
-
-          {selectedRoute?.coords.length > 1 && (
-            <Polyline
-              positions={selectedRoute.coords}
-              pathOptions={{ color: "#14b8a6", weight: 5, opacity: 0.9 }}
-            />
-          )}
-
-          {selectedRoute?.points.map((point, pointIndex) => (
-            <Marker
-              key={`${selectedRoute.petId}-${point.latitude}-${point.longitude}-${pointIndex}`}
-              position={[point.latitude, point.longitude]}
-              icon={createRoutePointIcon(pointIndex)}
-            >
-              <Popup>
-                <strong>{selectedRoute.petName}</strong>
-                <br />
-                Point #{pointIndex + 1}
-                <br />
-                Lat: {point.latitude.toFixed(5)}, Lng:{" "}
-                {point.longitude.toFixed(5)}
-                {point.timestamp && (
-                  <>
-                    <br />
-                    {new Date(point.timestamp).toLocaleString()}
-                  </>
-                )}
-              </Popup>
-            </Marker>
-          ))}
-        </MapContainer></div>
-        <div className="firu-route-mobile-stats firu-mobile-only"><div><strong>{selectedRoute?.points.length || 0}</strong><span>posiciones</span></div><div><strong>{formatDistanceKm(weeklyWalkDistanceTotal)}</strong><span>esta semana</span></div></div>
+        <div className="firu-map-canvas">{routeMap}</div>
 
         <div className="firu-route-tools firu-route-range-tools">
           <span className="firu-route-tool">Route</span>

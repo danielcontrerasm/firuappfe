@@ -98,3 +98,19 @@ test("does not load or subscribe to alerts without an authenticated identity", a
   expect(mockClientOptions).toBeUndefined();
   expect(screen.getByTestId("messages")).toBeEmptyDOMElement();
 });
+
+test("retains alert map coordinates, the reported zone and recovery state without assuming a missing fix", () => {
+  const exit = normalizeLiveAlert({
+    type: "GEOFENCE_EXIT", petId: 17, petName: "Rocky", message: "Rocky salió de casa",
+    location: { lat: 6.24, lng: -75.58 },
+    geofence: { center: { latitude: 6.23, longitude: -75.58 }, radiusMeters: 300 },
+  });
+  expect(exit).toMatchObject({
+    title: "Rocky salió de casa", petId: "17", resolved: false,
+    position: [6.24, -75.58], zone: { center: [6.23, -75.58], radiusMeters: 300 },
+  });
+  expect(normalizeLiveAlert({ type: "GPS_RECONNECTED", latitude: null, longitude: null })).toMatchObject({
+    resolved: true, position: undefined,
+  });
+  expect(normalizeLiveAlert({ status: "RESOLVED", batteryPercent: 0 })).toMatchObject({ resolved: true, batteryPercent: 0 });
+});

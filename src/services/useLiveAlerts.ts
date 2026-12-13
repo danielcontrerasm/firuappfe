@@ -12,6 +12,13 @@ export interface LiveAlert {
   ownerId?: string;
   petId?: string;
   type?: string;
+  title?: string;
+  petName?: string;
+  imageUrl?: string;
+  resolved?: boolean;
+  batteryPercent?: number;
+  position?: [number, number];
+  zone?: { center: [number, number]; radiusMeters: number };
 }
 
 type AlertPayload = Record<string, any>;
@@ -86,6 +93,18 @@ export const formatAlertDateTime = (date: Date) =>
     timeStyle: "short",
   });
 
+const numberInRange = (value: unknown, min: number, max: number) => {
+  if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && number <= max ? number : undefined;
+};
+
+const alertPosition = (location?: AlertPayload): [number, number] | undefined => {
+  const latitude = numberInRange(location?.latitude ?? location?.lat ?? location?.centerLat, -90, 90);
+  const longitude = numberInRange(location?.longitude ?? location?.lng ?? location?.lon ?? location?.centerLng, -180, 180);
+  return latitude != null && longitude != null ? [latitude, longitude] : undefined;
+};
+
 export const normalizeLiveAlert = (body: unknown, receivedAt = new Date()): LiveAlert => {
   const { payload, rawMessage } = parsePayload(body);
   const occurredAt = parseAlertDate(payload, receivedAt);
@@ -97,6 +116,14 @@ export const normalizeLiveAlert = (body: unknown, receivedAt = new Date()): Live
   const payloadId = payload.id ?? payload.alertId ?? payload.alert_id;
   const payloadOwnerId = getPayloadOwnerId(payload);
   const payloadPetId = getPayloadPetId(payload);
+  const eventType = String(payload.type ?? payload.alertType ?? payload.eventType ?? payload.kind ?? "").toLowerCase();
+  const recovered = /^(?:gps_|collar_|device_|pet_)?reconnected$|^geofence_(?:enter|entered|entry)$/.test(eventType);
+  const resolved = payload.resolved === true || Boolean(payload.resolvedAt ?? payload.resolved_at)
+    || /^(resolved|closed|cleared|resuelta)$/i.test(payload.status ?? "") || recovered;
+  const zone = payload.geofence ?? payload.zone;
+  const center = alertPosition(zone?.center ?? zone);
+  const radiusMeters = numberInRange(zone?.radiusMeters ?? zone?.radius, 0, Infinity);
+
 
   return {
     id: payloadId != null
@@ -107,7 +134,14 @@ export const normalizeLiveAlert = (body: unknown, receivedAt = new Date()): Live
     occurredAt: occurredAt.toISOString(),
     ownerId: payloadOwnerId == null ? undefined : String(payloadOwnerId),
     petId: payloadPetId == null ? undefined : String(payloadPetId),
-    type: geofence ? "geofence" : payload.type ?? payload.alertType,
+    type: geofence ? "geofence" : eventType,
+    title: rawMessage,
+    petName: payload.petName ?? payload.pet?.name,
+    imageUrl: payload.petImageUrl ?? payload.pet?.imageUrl ?? payload.pet?.avatarUrl,
+    resolved,
+    batteryPercent: numberInRange(payload.batteryPercent ?? payload.batteryPercentage ?? payload.pet?.batteryPercent, 0, 100),
+    position: alertPosition(payload.location ?? payload),
+    zone: center && radiusMeters ? { center, radiusMeters } : undefined,
   };
 };
 

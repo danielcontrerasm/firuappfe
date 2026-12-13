@@ -12,7 +12,7 @@ jest.mock("../../services/usePetImage.ts", () => ({
   usePetImage: () => undefined,
 }));
 
-test("compact mobile rows show the correct collar reading and open actions for the tapped pet", async () => {
+test("mobile cards show the latest collar report, link to tracking and keep the pet actions", async () => {
   const previousMatchMedia = window.matchMedia;
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     media: query,
@@ -22,24 +22,35 @@ test("compact mobile rows show the correct collar reading and open actions for t
   }));
   (axios.get as jest.Mock).mockImplementation((url: string) => Promise.resolve({
     data: url.endsWith("/locations")
-      ? [{ petId: 4, batteryPercent: 0 }]
+      ? { locations: [
+        { petId: 1, status: "inside_safe_zone", timestamp: new Date(Date.now() - 12000).toISOString() },
+        { petId: 4, batteryPercent: 0, timestamp: new Date(Date.now() - 1380000).toISOString() },
+        { petId: 4, batteryPercent: 89, timestamp: new Date(Date.now() - 1820000).toISOString() },
+      ] }
       : [{ id: 1, name: "Luna", status: "ACTIVE" }, { id: 4, name: "Milo", race: "Beagle", status: "LOST" }],
   }));
 
   try {
     render(<PetsListPage />);
-    const luna = await screen.findByRole("button", { name: "Acciones de Luna" });
-    const milo = screen.getByRole("button", { name: "Acciones de Milo" });
-    expect(within(luna).getByText("Registrada")).toBeInTheDocument();
+    const luna = await screen.findByRole("link", { name: "Ver a Luna en el mapa" });
+    const milo = screen.getByRole("link", { name: "Ver a Milo en el mapa" });
+    expect(luna).toHaveAttribute("href", "/owner-dashboard?pet=db-1");
+    expect(within(luna).getByText("En zona segura")).toBeInTheDocument();
     expect(within(luna).getByText("—")).toBeInTheDocument();
     expect(within(milo).getByText("Se busca")).toBeInTheDocument();
+    expect(within(milo).getByText("Hace 23 min")).toBeInTheDocument();
     expect(within(milo).getByText("0%")).toBeInTheDocument();
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver recorrido de Milo" })).toHaveAttribute("href", "/routes/recent?petId=4");
-    expect(screen.getByRole("link", { name: "Ver geocerca de Luna" })).toHaveAttribute("href", "/geofence?petId=1");
+    expect(screen.getByText("1 en línea")).toBeInTheDocument();
+    expect(screen.getByText("1 sin conexión")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver todas en el mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=all");
 
-    fireEvent.click(milo);
+    fireEvent.click(screen.getByRole("button", { name: "Filtrar mascotas" }));
+    fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "offline" } });
+    expect(screen.queryByRole("link", { name: "Ver a Luna en el mapa" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Acciones de Milo" }));
     const menu = within(screen.getByRole("menu"));
+    expect(menu.getByRole("menuitem", { name: "Ver recorrido" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(menu.getByRole("menuitem", { name: "Ver geocerca" })).toHaveAttribute("href", "/geofence?petId=4");
     for (const action of ["Editar", "Compartir", "Acceso temporal", "Eliminar"]) {
       expect(menu.getByRole("menuitem", { name: action })).toBeInTheDocument();
     }

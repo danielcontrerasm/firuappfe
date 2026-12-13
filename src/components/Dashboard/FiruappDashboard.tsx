@@ -50,6 +50,7 @@ import {
 } from "../../services/auth.ts";
 
 
+import { normalizePetZone, readPetBattery, PetZone } from "../../services/petData.ts";
 import { useLiveAlerts } from "../../services/useLiveAlerts.ts";
 import "./firuapp-dashboard-theme.css";
 import { DashboardLanguage, getDashboardCopy } from "./ui/dashboardI18n.ts";
@@ -104,7 +105,7 @@ type DashboardPetFilters = {
   petName: string;
 };
 
-type DashboardPetLocation = {
+export type DashboardPetLocation = {
   id: string | number;
   petId?: string | number;
   latitude: number;
@@ -115,6 +116,7 @@ type DashboardPetLocation = {
   address?: string;
   city?: string;
   neighborhood?: string;
+  zoneStatus?: PetZone;
   batteryPercent?: number;
   imageUrl?: string;
   status?: string;
@@ -161,13 +163,6 @@ const normalizePetCity = (dto: any) => {
   return city;
 };
 
-const getZoneStatus = (status?: string): Pet["zoneStatus"] => {
-  const value = String(status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-  if (["in_geofence", "inside_geofence", "in_safe_zone", "inside_safe_zone"].includes(value)) return "inside";
-  if (["out_of_geofence", "outside_geofence", "outside_safe_zone"].includes(value)) return "outside";
-  return undefined;
-};
-
 const mapPetDtoToDashboardPet = (dto: any): Pet => ({
   id: `db-${dto.id}`,
   apiId: String(dto.id),
@@ -177,11 +172,11 @@ const mapPetDtoToDashboardPet = (dto: any): Pet => ({
   city: normalizePetCity(dto),
   neighborhood: dto.neighborhood || dto.owner?.neighborhood || dto.address?.neighborhood || dto.zone || "",
   breed: dto.breed || dto.race || dto.type,
-  zoneStatus: getZoneStatus(dto.status),
+  zoneStatus: normalizePetZone(dto.zoneStatus ?? dto.status),
   race: dto.race,
   age: dto.age != null ? `${dto.age} years` : undefined,
   weight: dto.weight != null ? `${dto.weight} kg` : undefined,
-  battery: dto.batteryPercent ?? dto.batteryPercentage ?? dto.battery,
+  battery: readPetBattery(dto),
   imageUrl: dto.imageUrl || dto.avatarUrl || dto.photoUrl,
   signal: "Good",
   speed: "0.0 km/h",
@@ -457,7 +452,10 @@ const FiruappDashboard: React.FC = () => {
   const [dashboardPets, setDashboardPets] = useState<Pet[]>([]);
   const [databasePets, setDatabasePets] = useState<Pet[]>([]);
   const [petLocations, setPetLocations] = useState<DashboardPetLocation[]>([]);
-  const [demoEnabled, setDemoEnabled] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(() => {
+    const mapPetId = new URLSearchParams(window.location.search).get("pet");
+    return demoPets.some(pet => pet.id === mapPetId);
+  });
   const [showGeofences, setShowGeofences] = useState(true);
   const [mapStyle, setMapStyle] = useState<MapStyle>("clean");
   const [language, setLanguage] = useState<DashboardLanguage>(() => (
@@ -509,6 +507,7 @@ const FiruappDashboard: React.FC = () => {
     };
 
     return {
+      avatarUrl: read(["picture", "avatarUrl", "photoUrl", "imageUrl"]),
       name: read(["name", "fullName", "displayName", "username"]) || "Daniel Contreras",
       email: getCurrentUserEmail(claims) || read(["email", "mail"]) || "demo@example.com",
       id: getCurrentUserId(claims) || read(["id", "userId", "user_id"]) || "—",
@@ -551,6 +550,7 @@ const FiruappDashboard: React.FC = () => {
             ...current,
             name: profile?.name || profile?.fullName || profile?.displayName || profile?.username || current.name,
             email: profile?.email || profile?.mail || current.email,
+            avatarUrl: profile?.avatarUrl || profile?.photoUrl || profile?.imageUrl || profile?.picture || current.avatarUrl,
             id: profile?.id || profile?.userId || current.id,
             role: normalizedRole || current.role,
           }));
@@ -638,9 +638,9 @@ const FiruappDashboard: React.FC = () => {
           neighborhood: liveDetails.neighborhood || pet.neighborhood,
           battery: liveDetails.batteryPercent ?? pet.battery,
           lastSeen: liveDetails.timestamp ? formatLocationTimestamp(liveDetails.timestamp) : pet.lastSeen,
-          gpsOnline: isGpsOnline(liveDetails.timestamp, now),
+          gpsOnline: isGpsOnline(liveDetails.timestamp, Math.max(now, Date.now())),
           status: liveDetails.status?.toLowerCase() === "lost" ? "lost" as const : pet.status,
-          zoneStatus: getZoneStatus(liveDetails.status) ?? pet.zoneStatus,
+          zoneStatus: liveDetails.zoneStatus ?? normalizePetZone(liveDetails.status) ?? pet.zoneStatus,
         };
       })
       .filter((pet) => matchesPetFilters(pet, petFilters))
@@ -880,6 +880,9 @@ const FiruappDashboard: React.FC = () => {
   if (isMobile) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
     pets={filteredDashboardPets}
     onLocationsChange={handleLocationsChange}
+    locations={latestLocationByPetId}
+    avatarUrl={accountDetails.avatarUrl}
+    hasAlerts={alertMessages.some(alert => !alert.resolved)}
     filters={petFilters}
     onFiltersChange={setPetFilters}
     controls={dashboardControls}

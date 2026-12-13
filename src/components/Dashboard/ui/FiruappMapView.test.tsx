@@ -12,12 +12,14 @@ jest.mock("react-leaflet", () => {
     useMap: jest.fn(),
     MapContainer: Container,
     Popup: Container,
+    Tooltip: Container,
+    CircleMarker: Container,
     TileLayer: () => null,
-    Circle: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
+    Circle: ({ children, pathOptions }: any) => <div data-testid="map-geofence" data-style={JSON.stringify(pathOptions)}>{children}</div>,
     Polyline: ({ positions }: any) => <div data-testid="map-route" data-points={JSON.stringify(positions)} />,
     Polygon: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
     Marker: ({ icon, children, position, eventHandlers }: any) => (
-      <div data-testid="map-marker" onClick={eventHandlers.click} data-latitude={position[0]} data-longitude={position[1]}>
+      <div data-testid="map-marker" className={icon.options.className} onClick={eventHandlers.click} data-latitude={position[0]} data-longitude={position[1]}>
         <div dangerouslySetInnerHTML={{ __html: icon.options.html }} />
         {children}
       </div>
@@ -193,6 +195,47 @@ describe("GPS connectivity on the map", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sin ubicación GPS disponible");
     expect(screen.queryByTestId("map-route")).not.toBeInTheDocument();
     expect(screen.queryByTestId("map-marker")).not.toBeInTheDocument();
+  });
+
+  test("matches mobile photo pins and named fences to the latest fix, and loads a route only on request", async () => {
+    const map = { fitBounds: jest.fn(), getSize: () => ({ x: 390, y: 560 }) };
+    (useMap as jest.Mock).mockReturnValue(map);
+    const onSelectPet = jest.fn();
+    const onMapStyleChange = jest.fn();
+    const trackedPets = [
+      { ...pets[0], imageUrl: "/peluche.jpg" },
+      { ...pets[1], zoneStatus: "outside" as const, imageUrl: "/rocky.jpg" },
+    ];
+    (axios.get as jest.Mock).mockImplementation((url: string) => {
+      if (url.endsWith("/locations")) return Promise.resolve({ data: [...reports, { ...reports[1], id: 9, timestamp: "2025-01-01" }] });
+      if (url.endsWith("/route")) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: [{ name: "Casa", type: "circle", center: reports[1], radiusMeters: 310 }] });
+    });
+    const props = { pets: trackedPets, mobileTracking: true, onSelectPet, onMapStyleChange };
+    const { rerender } = render(<FiruappMapView {...props} />);
+    await act(() => Promise.resolve());
+    const markers = screen.getAllByTestId("map-marker");
+    expect(markers).toHaveLength(2);
+    expect(markers[0]).toHaveClass("firu-photo-pin-offline");
+    expect(markers[1]).toHaveClass("firu-photo-pin-outside");
+    expect(markers[1].querySelector("img")).toHaveAttribute("src", "/rocky.jpg");
+    fireEvent.click(markers[1]);
+    expect(onSelectPet).toHaveBeenCalledWith("db-4");
+
+    rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />);
+    expect(await screen.findByText("Casa")).toBeInTheDocument();
+    expect(screen.getByTestId("map-geofence")).toHaveAttribute("data-style", expect.stringContaining('"dashArray":"6 6"'));
+    const buttons = within(screen.getByRole("group", { name: "Controles del mapa" })).getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    expect(onMapStyleChange).toHaveBeenCalledWith("natural");
+    map.fitBounds.mockClear();
+    fireEvent.click(buttons[1]);
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    expect((axios.get as jest.Mock).mock.calls.some(([url]) => url.endsWith("/route"))).toBe(false);
+
+    rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" showTrail />);
+    expect(await screen.findByText("Aún no hay suficientes posiciones para mostrar el recorrido.")).toBeInTheDocument();
   });
 
   test("retains old positions but excludes them from the online count", async () => {

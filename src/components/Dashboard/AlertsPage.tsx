@@ -3,13 +3,18 @@ import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import BatteryAlertOutlinedIcon from "@mui/icons-material/BatteryAlertOutlined";
 import CloseIcon from "@mui/icons-material/Close";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import IconButton from "@mui/material/IconButton";
 import PageHeader from "./ui/PageHeader.tsx";
 import { useLiveAlerts } from "../../services/useLiveAlerts.ts";
 
+const MobileAlertsPage = React.lazy(() => import("./MobileAlertsPage.tsx"));
+
 export default function AlertsPage() {
-  const { alerts, connected, dismissAlert } = useLiveAlerts();
+  const isMobile = useMediaQuery("(max-width:899.95px)");
+  const { alerts, connected, dismissAlert, ownerId } = useLiveAlerts();
   const [filter, setFilter] = useState('Todas');
+  if (isMobile) return <React.Suspense fallback={<main aria-busy="true" />}><MobileAlertsPage alerts={alerts} dismissAlert={dismissAlert} ownerId={ownerId} /></React.Suspense>;
   const filtered = alerts.filter(alert => filter === 'Todas' || (/bater[ií]a|battery/i.test(alert.message) ? filter === 'Batería' : filter === 'Ubicación'));
   return <div className="firu-content-page">
     <PageHeader title="Alertas" />

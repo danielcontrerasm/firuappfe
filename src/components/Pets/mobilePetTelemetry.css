@@ -1,0 +1,53 @@
+.firu-collar-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .28em;
+  padding: .3em .66em;
+  border-radius: 99px;
+  width: max-content;
+  max-width: 100%;
+  color: #007769;
+  background: #d8f4ee;
+  font-size: 13px;
+  line-height: 1.16;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.firu-collar-status svg { font-size: 1.2em; width: 1em; height: 1em; flex-shrink: 0; }
+.firu-collar-status.is-offline { color: #945700; background: #fff1d7; }
+.firu-collar-status.is-outside, .firu-collar-status.is-lost { color: #bb2823; background: #ffe6e2; }
+.firu-collar-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: .5em;
+  color: #0b2741;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.firu-collar-cell {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+  width: 1.35em;
+  height: .7em;
+  padding: 1px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  color: #109a30;
+}
+.firu-collar-cell::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 25%;
+  height: 50%;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: currentColor;
+}
+.firu-collar-cell i { border-radius: 1px; background: currentColor; }
+.firu-collar-battery.is-unknown .firu-collar-cell { color: #858b94; }
+.firu-collar-battery.is-low .firu-collar-cell { color: #dc251d; }

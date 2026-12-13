@@ -1,5 +1,5 @@
 import React from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Login from "./components/Auth/Login";
 import WelcomeScreen from "./components/Auth/WelcomeScreen";
 import Register from "./components/Auth/Register";
@@ -32,6 +32,11 @@ const AdminOnlyRoute = ({ children }) => {
 };
 
 
+function RecentRouteRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/routes/recent", search }} replace />;
+}
+
 function App() {
   console.log("App loaded ✅");
   return (
@@ -54,7 +59,7 @@ function App() {
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/walks" element={<DogWalksPage />} />
         <Route path="/geofence" element={<CustomGeofence />} />
-        <Route path="/route" element={<Navigate to="/routes/recent" replace />} />
+        <Route path="/route" element={<RecentRouteRedirect />} />
         <Route path="/routes/recent" element={<MultiPetRouteView />} />
         <Route path="/users" element={<AdminOnlyRoute><UsersListPage /></AdminOnlyRoute>} />
         <Route path="/pets" element={<PetsListPage />} />

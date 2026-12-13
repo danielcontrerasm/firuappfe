@@ -2,7 +2,6 @@
 import React, { useMemo, useState } from "react";
 import { Box, useMediaQuery } from "@mui/material";
 import { matchPath, Outlet, useLocation } from "react-router-dom";
-import FiruBrand from "./ui/FiruBrand.tsx";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
 import FiruappMainHeader from "./ui/FiruappMainHeader.tsx";
 import { getDashboardCopy } from "./ui/dashboardI18n.ts";
@@ -16,9 +15,7 @@ import {
 const DashboardLayout = () => {
   const location = useLocation();
   const isMobile = useMediaQuery("(max-width:899.95px)");
-  const showBrandHeader = isMobile && ["/geofence", "/pets", "/alerts"].some(
-    (path) => matchPath(path, location.pathname)
-  );
+  const sectionHasHeader = isMobile && ["/pets", "/alerts", "/geofence", "/routes/recent"].some(path => matchPath(path, location.pathname));
   const [language, setLanguage] = useState(() => (
     typeof window !== "undefined" && window.localStorage.getItem("firuapp-language") === "es" ? "es" : "en"
   ));
@@ -71,6 +68,8 @@ const DashboardLayout = () => {
     window.location.href = "/login";
   };
 
+  if (sectionHasHeader) return <Outlet />;
+
   return (
     <Box
       className="firu-app-layout"
@@ -83,7 +82,7 @@ const DashboardLayout = () => {
       <FiruappSidebar current={current} copy={copy} language={language} />
 
       <Box sx={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-        {!showBrandHeader && <FiruappMainHeader
+        <FiruappMainHeader
           language={language}
           copy={copy}
           accountDetails={accountDetails}
@@ -98,7 +97,7 @@ const DashboardLayout = () => {
             setAccountMenuAnchor(null);
             handleLogout();
           }}
-        />}
+        />
 
         <Box
           className="firu-layout-content"
@@ -115,11 +114,6 @@ const DashboardLayout = () => {
               mx: 0,
             }}
           >
-            {showBrandHeader && (
-              <header className="firu-tracking-header">
-                <FiruBrand horizontal />
-              </header>
-            )}
             <Outlet />
           </Box>
         </Box>

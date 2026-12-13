@@ -41,3 +41,18 @@ export const createDemoPetLocations = (reportedAt = Date.now()) => {
     batteryPercent: pet.battery,
   }));
 };
+
+export function createDemoGeofence(location: {
+  id: string | number; petId?: string | number; petName?: string; latitude: number; longitude: number;
+}) {
+  const petId = String(location.petId ?? location.id);
+  return {
+    id: `mock-zone-${petId}`,
+    type: "circle" as const,
+    petId,
+    petName: location.petName || "",
+    name: "Zona de demostración",
+    center: [location.latitude, location.longitude] as [number, number],
+    radiusMeters: demoPets.find(pet => pet.id === petId)?.status === "lost" ? 520 : 620,
+  };
+}

@@ -6,6 +6,7 @@ import RadarOutlinedIcon from "@mui/icons-material/RadarOutlined";
 import BatteryFullOutlinedIcon from "@mui/icons-material/BatteryFullOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { usePetImage } from "../../services/usePetImage.ts";
+import { petSectionHref } from "./petTrackingLinks.ts";
 
 interface PetPhotoProps {
   petId: string;
@@ -32,11 +33,6 @@ type MobilePetRowProps = PetPhotoProps & React.ButtonHTMLAttributes<HTMLButtonEl
 };
 
 export default function MobilePetRow({ petId, name, imageUrl, breed, status, battery, ...buttonProps }: MobilePetRowProps) {
-  const id = encodeURIComponent(petId);
-  const demo = petId.startsWith("mock-");
-  const routeHref = demo ? `/owner-dashboard?pet=${id}&view=route` : `/routes/recent?petId=${id}`;
-  const geofenceHref = demo ? `/owner-dashboard?pet=${id}&view=geofence` : `/geofence?petId=${id}`;
-
   return (
     <div className="firu-pet-list-item">
       <button type="button" className="firu-mobile-pet-row" {...buttonProps}>
@@ -47,8 +43,8 @@ export default function MobilePetRow({ petId, name, imageUrl, breed, status, bat
         <ChevronRightIcon />
       </button>
       <div className="firu-pet-links">
-        <Link to={routeHref} aria-label={`Ver recorrido de ${name}`}><RouteOutlinedIcon />Ver recorrido</Link>
-        <Link to={geofenceHref} aria-label={`Ver geocerca de ${name}`}><RadarOutlinedIcon />Ver geocerca</Link>
+        <Link to={petSectionHref("/routes/recent", petId)} aria-label={`Ver recorrido de ${name}`}><RouteOutlinedIcon />Ver recorrido</Link>
+        <Link to={petSectionHref("/geofence", petId)} aria-label={`Ver geocerca de ${name}`}><RadarOutlinedIcon />Ver geocerca</Link>
       </div>
     </div>
   );

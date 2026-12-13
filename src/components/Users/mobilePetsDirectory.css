@@ -1,0 +1,55 @@
+.firu-pets-directory {
+  min-height: 100dvh;
+  color: #0b2743;
+  background: radial-gradient(ellipse 95% 300px at 62% -80px, #caf3ed, transparent), linear-gradient(180deg, #f0fbfa, #f6f9fa 45%, #f7fafb);
+}
+.firu-directory-content { max-width: 590px; margin: auto; padding: 6px clamp(12px, 3.2vw, 22px) max(16px, env(safe-area-inset-bottom)); }
+.firu-directory-content h1 {
+  display: flex; align-items: center; gap: 10px; margin: 4px 6px 9px;
+  font-size: clamp(28px, 8vw, 38px); font-weight: 750; line-height: 1.16; letter-spacing: -.045em;
+}
+.firu-directory-content h1 > span {
+  display: inline-block; padding: 4px 11px; border-radius: 24px; background: #cff1ec;
+  color: #007768; font-size: .54em; font-weight: 700; letter-spacing: 0;
+}
+.firu-directory-counts { display: flex; gap: 15px; margin: 0 8px 24px; font-size: clamp(14px, 3.9vw, 17px); font-weight: 600; }
+.firu-directory-counts span { display: inline-flex; align-items: center; gap: 7px; }
+.firu-directory-counts span::before { content: ""; width: .76em; height: .76em; border-radius: 50%; background: #129832; }
+.firu-directory-counts span + span { color: #657180; }
+.firu-directory-counts span + span::before { background: #a6acb1; }
+.firu-directory-list { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.firu-directory-card { position: relative; background: #fff; border-radius: 17px; border: 1px solid #e4ebed; box-shadow: 0 4px 10px #173e4c12, 0 1px 2px #173e4c09; }
+.firu-directory-open {
+  display: grid; grid-template-columns: clamp(72px, 24vw, 108px) minmax(0, 1fr) auto;
+  align-items: center; column-gap: clamp(8px, 3vw, 16px); padding: 13px 14px 13px 12px;
+  min-height: 113px; color: inherit; text-decoration: none; border-radius: inherit;
+}
+.firu-directory-open:focus-visible, .firu-directory-more:focus-visible, .firu-directory-footer > :focus-visible { outline: 3px solid #0a9989; outline-offset: 2px; }
+.firu-directory-open .firu-pet-photo.MuiAvatar-root { width: 100%; height: auto; aspect-ratio: 1; font-size: 30px; }
+.firu-directory-card-content { display: grid; align-content: center; justify-items: start; min-width: 0; gap: 6px; }
+.firu-directory-card-content > strong { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(18px, 5.6vw, 25px); font-weight: 730; letter-spacing: -.035em; }
+.firu-directory-open .firu-collar-status { font-size: clamp(11px, 3.2vw, 15px); }
+.firu-directory-open .firu-collar-battery { align-self: start; margin: 8px 11px 0 0; font-size: clamp(13px, 3.9vw, 17px); }
+.firu-directory-age { display: inline-flex; gap: 5px; align-items: center; color: #697582; font-size: clamp(12px, 3.5vw, 16px); }
+.firu-directory-age svg { font-size: 1.12em; width: 1em; height: 1em; }
+.firu-directory-arrow.MuiSvgIcon-root { position: absolute; right: 12px; top: 47%; width: 18px; height: 18px; color: #687280; }
+.firu-directory-more {
+  display: grid; place-items: center; position: absolute; right: 3px; bottom: 1px;
+  width: 44px; height: 34px; color: #657586; border: 0; background: transparent; border-radius: 15px; cursor: pointer;
+}
+.firu-directory-more svg { width: 18px; height: 18px; }
+.firu-directory-filters {
+  display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin: -7px 0 15px; padding: 10px 12px;
+  border: 1px solid #e1e9e9; border-radius: 12px; background: white;
+}
+.firu-directory-filters label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: #395365; }
+.firu-directory-filters input, .firu-directory-filters select { box-sizing: border-box; min-width: 0; width: 100%; height: 38px; border: 1px solid #cfdcdd; border-radius: 7px; padding: 0 8px; color: #102e46; background: white; font: inherit; font-size: 16px; }
+.firu-directory-empty { padding: 16px 8px; color: #536978; }
+.firu-directory-footer { display: grid; gap: 7px; margin-top: 22px; }
+.firu-directory-footer > button, .firu-directory-footer > a { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 14px; cursor: pointer; font: inherit; font-weight: 650; }
+.firu-directory-footer > button { padding: 12px; min-height: 48px; background: linear-gradient(100deg, #008c81, #008476); color: white; font-size: 21px; }
+.firu-directory-footer > a { min-height: 44px; padding: 8px; color: #087c71; font-size: 16px; text-decoration: none; }
+@media (max-width: 359px) {
+  .firu-directory-open { grid-template-columns: 62px minmax(0, 1fr) auto; column-gap: 8px; padding-inline: 9px; }
+  .firu-directory-open .firu-collar-battery { margin-right: 2px; }
+}

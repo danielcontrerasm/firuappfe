@@ -8,10 +8,12 @@ import FavoriteBorderIcon from "@mui/icons-material/FavoriteBorder";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import type { Pet } from "./FiruappStyles.ts";
+import { petMapHref, petSectionHref } from "../../Pets/petTrackingLinks.ts";
 
-export default function MobileNavigation({ trackingPet }: { trackingPet?: Pet }) {
+export default function MobileNavigation({ trackingPet, petId }: { trackingPet?: Pet; petId?: string | null }) {
   const { pathname } = useLocation();
-  const showHistory = Boolean(trackingPet) || pathname === "/routes/recent";
+  const selectedId = petId || trackingPet?.apiId || trackingPet?.id;
+  const showHistory = Boolean(selectedId && selectedId !== "all") || pathname === "/routes/recent";
   const tabs = [
     { to: "/owner-dashboard", label: "Mapa", Icon: trackingPet ? PlaceIcon : PlaceOutlinedIcon },
     showHistory
@@ -26,13 +28,10 @@ export default function MobileNavigation({ trackingPet }: { trackingPet?: Pet })
       {tabs.map(({ to, label, Icon }) => {
         const active = pathname === to || (label === "Más" && !tabs.some(tab => tab.to === pathname));
         let href = to;
-        if (trackingPet && to === "/routes/recent") {
-          href = trackingPet.apiId ? `${to}?petId=${encodeURIComponent(trackingPet.apiId)}`
-            : `/owner-dashboard?pet=${encodeURIComponent(trackingPet.id)}&view=route`;
-        }
+        if (selectedId && to === "/owner-dashboard") href = petMapHref(selectedId);
+        if (to === "/routes/recent" || to === "/geofence") href = petSectionHref(to, selectedId);
         return (
-          <Link key={to} to={href} className={active ? "is-active" : ""} aria-current={active ? "page" : false}
-            aria-label={trackingPet && label === "Mapa" ? "Mapa, volver a la lista de mascotas" : undefined}>
+          <Link key={to} to={href} className={active ? "is-active" : ""} aria-current={active ? "page" : false}>
             <Icon /><span>{label}</span>
           </Link>
         );
