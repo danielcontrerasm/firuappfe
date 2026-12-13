@@ -98,6 +98,51 @@
   .firu-tracking-header .firu-brand-image { width: 62px; height: 62px; }
   .firu-mobile-option-header { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
   .firu-mobile-option-header .firu-brand-image { width: 62px; height: 62px; }
+  .firu-pets-sheet.firu-tracking-list { margin: 0; padding-top: 20px; }
+  .firu-mobile-tracking.firu-pet-detail {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    background: #fafafa;
+  }
+  .firu-pet-detail main { flex: 1; min-height: 0; display: flex; }
+  .firu-pet-detail .firu-tracking-map { flex: 1; min-width: 0; height: auto; }
+  .firu-pet-detail-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    background: #fafafa;
+    border-bottom: 1px solid #e4e6e7;
+    color: #101c30;
+  }
+  .firu-pet-detail-header .firu-pet-photo.MuiAvatar-root { width: 64px; height: 64px; flex-shrink: 0; }
+  .firu-pet-detail-identity { flex: 1; min-width: 0; }
+  .firu-pet-detail-identity h1, .firu-pet-detail-identity p {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0;
+  }
+  .firu-pet-detail-identity h1 { font-size: 21px; font-weight: 700; letter-spacing: -.5px; }
+  .firu-pet-detail-identity p, .firu-pet-detail-battery > span { font-size: 12px; color: #525967; }
+  .firu-pet-detail-identity p { margin: 3px 0 5px; }
+  .firu-pet-detail-identity > span { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #626c79; }
+  .firu-pet-detail-identity > span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .firu-pet-detail-identity .is-online { color: #168335; }
+  .firu-pet-detail-identity .is-alert { color: #bb3b34; }
+  .firu-pet-detail-battery { display: grid; gap: 5px; }
+  .firu-pet-detail-battery strong { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 650; }
+  .firu-charge-icon {
+    position: relative; width: 10px; height: 16px; padding: 1px; margin-top: 2px;
+    border: 1.5px solid currentColor; border-radius: 2px; color: #169b3b;
+    display: flex; align-items: flex-end;
+  }
+  .firu-charge-icon::before { content: ''; position: absolute; width: 4px; height: 2px; left: 50%; top: -3px; transform: translateX(-50%); background: currentColor; }
+  .firu-charge-icon > span { width: 100%; background: currentColor; max-height: 100%; }
+  .firu-charge-icon.is-low { color: #bc5b17; }
+  .firu-pet-detail .firu-mobile-nav { background: #fafafa; }
+  .firu-pet-detail .firu-mobile-nav a.is-active { color: #091b31; }
   .firu-notification-button.MuiIconButton-root { color: #0a213e; width: 44px; height: 44px; }
   .firu-notification-button > .MuiBadge-root > svg { font-size: 30px; }
   .firu-pet-chips { display: flex; gap: 10px; align-items: center; overflow-x: auto; scrollbar-width: none; padding: 10px 16px 16px; min-height: 83px; }

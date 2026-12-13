@@ -9,6 +9,7 @@ export interface Pet {
   name: string;
   status: PetStatus;
   gpsOnline?: boolean;
+  zoneStatus?: "inside" | "outside";
   ownerName?: string;
   city?: string;
   neighborhood?: string;

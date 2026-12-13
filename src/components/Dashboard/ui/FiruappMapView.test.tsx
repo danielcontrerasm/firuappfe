@@ -14,6 +14,7 @@ jest.mock("react-leaflet", () => {
     Popup: Container,
     TileLayer: () => null,
     Circle: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
+    Polyline: ({ positions }: any) => <div data-testid="map-route" data-points={JSON.stringify(positions)} />,
     Polygon: ({ children }: any) => <div data-testid="map-geofence">{children}</div>,
     Marker: ({ icon, children, position, eventHandlers }: any) => (
       <div data-testid="map-marker" onClick={eventHandlers.click} data-latitude={position[0]} data-longitude={position[1]}>
@@ -156,6 +157,41 @@ describe("GPS connectivity on the map", () => {
     map.getZoom.mockReturnValue(19);
     rerender(mobileMap("db-4", 3));
     expect(map.flyTo).toHaveBeenLastCalledWith(position, 19, expect.anything());
+  });
+
+  test("opens a single-pet map from the list while the dashboard keeps receiving all positions", async () => {
+    const onLocationsChange = jest.fn();
+    (useMap as jest.Mock).mockReturnValue({ flyTo: jest.fn(), getZoom: () => 14 });
+    const route = [{ ...reports[1], latitude: 10.62 }, reports[1]];
+    (axios.get as jest.Mock).mockImplementation((url: string) => {
+      if (url.endsWith("/locations")) return Promise.resolve({ data: reports });
+      if (url.endsWith("/4/route")) return Promise.resolve({ data: route });
+      return Promise.resolve({ data: [{ type: "circle", center: reports[1], radius: 100 }] });
+    });
+
+    const withoutLocation = { id: "db-77", apiId: "77", name: "Maya", status: "active" as const };
+    const props = { pets: [...pets, withoutLocation], onLocationsChange };
+    const { rerender } = render(<FiruappMapView {...props} listOnly />);
+    await act(() => Promise.resolve());
+    expect(onLocationsChange.mock.calls.at(-1)[0]).toHaveLength(2);
+    expect(screen.queryByTestId("map-marker")).not.toBeInTheDocument();
+    expect(axios.get).toHaveBeenCalledTimes(1);
+
+    rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />);
+    const trail = await screen.findByTestId("map-route");
+    expect(JSON.parse(trail.getAttribute("data-points")!)).toEqual(route.map(p => [p.latitude, p.longitude]));
+    expect(screen.getByTestId("map-marker")).toHaveAttribute("data-latitude", String(reports[1].latitude));
+    expect(screen.getByTestId("map-geofence")).toBeInTheDocument();
+    expect(screen.queryByText("All pets")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Controles del mapa" })).getAllByRole("button")).toHaveLength(3);
+    expect((axios.get as jest.Mock).mock.calls.some(([url]) => /geofences\/1$/.test(url))).toBe(false);
+
+    await act(async () => {
+      rerender(<FiruappMapView {...props} petDetail selectedPetId="db-77" />);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Sin ubicación GPS disponible");
+    expect(screen.queryByTestId("map-route")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("map-marker")).not.toBeInTheDocument();
   });
 
   test("retains old positions but excludes them from the online count", async () => {

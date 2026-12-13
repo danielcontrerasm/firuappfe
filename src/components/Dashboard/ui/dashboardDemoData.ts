@@ -5,6 +5,7 @@ export const demoPets: Pet[] = [
     id: "mock-2",
     name: "Bella (Demo)",
     status: "active",
+    zoneStatus: "inside",
     ownerName: "Demo owner",
     city: "Medellín",
     imageUrl: "/german.png",

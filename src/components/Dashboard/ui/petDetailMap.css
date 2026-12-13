@@ -1,0 +1,69 @@
+.firu-live-map-detail .firu-map-controls {
+  right: 16px;
+  top: auto;
+  bottom: 32px;
+  gap: 10px;
+  transform: none;
+}
+
+.firu-live-map-detail .firu-map-controls > button {
+  border: 1px solid #e3e6e9;
+  box-shadow: 0 2px 8px #142a4526;
+}
+
+.firu-detail-pin {
+  filter: drop-shadow(0 3px 3px #172a3733);
+}
+
+.firu-detail-pin-body {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 58px;
+  height: 58px;
+  background: #0b203b;
+  border: 3px solid white;
+  border-radius: 50% 50% 50% 8%;
+  transform: rotate(-45deg);
+}
+
+.firu-detail-pin-body > span {
+  position: relative;
+  width: 42px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 50%;
+  transform: rotate(45deg);
+}
+
+.firu-detail-pin-body img {
+  position: absolute;
+  width: 108px;
+  height: 108px;
+  max-width: none;
+  left: -19px;
+  top: -19px;
+}
+
+.firu-detail-pin::after {
+  content: "";
+  position: absolute;
+  left: 23px;
+  top: 66px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  background: #efa91c;
+  border: 2px solid white;
+  border-radius: 50%;
+}
+
+.firu-detail-map-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  height: 100%;
+  color: #536476;
+  background: #f4f7f5;
+}

@@ -161,6 +161,13 @@ const normalizePetCity = (dto: any) => {
   return city;
 };
 
+const getZoneStatus = (status?: string): Pet["zoneStatus"] => {
+  const value = String(status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["in_geofence", "inside_geofence", "in_safe_zone", "inside_safe_zone"].includes(value)) return "inside";
+  if (["out_of_geofence", "outside_geofence", "outside_safe_zone"].includes(value)) return "outside";
+  return undefined;
+};
+
 const mapPetDtoToDashboardPet = (dto: any): Pet => ({
   id: `db-${dto.id}`,
   apiId: String(dto.id),
@@ -169,7 +176,8 @@ const mapPetDtoToDashboardPet = (dto: any): Pet => ({
   ownerName: dto.ownerName || dto.owner?.name || "",
   city: normalizePetCity(dto),
   neighborhood: dto.neighborhood || dto.owner?.neighborhood || dto.address?.neighborhood || dto.zone || "",
-  breed: dto.race || dto.type || "Tracked pet",
+  breed: dto.breed || dto.race || dto.type,
+  zoneStatus: getZoneStatus(dto.status),
   race: dto.race,
   age: dto.age != null ? `${dto.age} years` : undefined,
   weight: dto.weight != null ? `${dto.weight} kg` : undefined,
@@ -604,42 +612,39 @@ const FiruappDashboard: React.FC = () => {
     );
   }, [databasePets, demoEnabled]);
 
-  const livePetDetailsByPetId = useMemo(() => {
-    return Object.fromEntries(
-      petLocations
-        .filter((location) => location.petId != null)
-        .map((location) => [
-          String(location.petId),
-          {
-            name: location.petName,
-            ownerName: location.ownerName,
-            city: location.city,
-            neighborhood: location.neighborhood,
-            battery: location.batteryPercent,
-            timestamp: location.timestamp,
-          },
-        ] as const)
-    );
+  const latestLocationByPetId = useMemo(() => {
+    const latest = new Map<string, DashboardPetLocation>();
+    for (const location of petLocations) {
+      if (location.petId == null) continue;
+      const id = String(location.petId);
+      const previous = latest.get(id);
+      if (!previous || (Date.parse(location.timestamp || "") || 0) > (Date.parse(previous.timestamp || "") || 0)) {
+        latest.set(id, location);
+      }
+    }
+    return latest;
   }, [petLocations]);
 
   const filteredDashboardPets = useMemo(() => {
     return dashboardPets
       .map((pet) => {
-        const liveDetails = livePetDetailsByPetId[String(pet.apiId || pet.id)] ?? livePetDetailsByPetId[String(pet.id)];
+        const liveDetails = latestLocationByPetId.get(pet.apiId || pet.id);
         if (!liveDetails) return { ...pet, gpsOnline: false };
         return {
           ...pet,
-          name: liveDetails.name || pet.name,
+          name: liveDetails.petName || pet.name,
           ownerName: liveDetails.ownerName || pet.ownerName,
           city: liveDetails.city || pet.city,
           neighborhood: liveDetails.neighborhood || pet.neighborhood,
-          battery: liveDetails.battery ?? pet.battery,
+          battery: liveDetails.batteryPercent ?? pet.battery,
           lastSeen: liveDetails.timestamp ? formatLocationTimestamp(liveDetails.timestamp) : pet.lastSeen,
           gpsOnline: isGpsOnline(liveDetails.timestamp, now),
+          status: liveDetails.status?.toLowerCase() === "lost" ? "lost" as const : pet.status,
+          zoneStatus: getZoneStatus(liveDetails.status) ?? pet.zoneStatus,
         };
       })
       .filter((pet) => matchesPetFilters(pet, petFilters))
-  }, [dashboardPets, livePetDetailsByPetId, petFilters, now]);
+  }, [dashboardPets, latestLocationByPetId, petFilters, now]);
 
   useEffect(() => {
     setSelectedPetId((currentSelectedId) =>
@@ -660,11 +665,7 @@ const FiruappDashboard: React.FC = () => {
     setDetailsPanelOpen(true);
     setMapFocusKey((current) => current + 1);
   }, [selectedPet]);
-  const selectedPetLocation = useMemo(() => {
-    if (!selectedPet) return undefined;
-    const selectedIds = new Set([selectedPet.apiId, selectedPet.id].filter(Boolean).map(String));
-    return petLocations.find((location) => location.petId != null && selectedIds.has(String(location.petId)));
-  }, [petLocations, selectedPet]);
+  const selectedPetLocation = selectedPet ? latestLocationByPetId.get(selectedPet.apiId || selectedPet.id) : undefined;
   const selectedPetLastSeen = selectedPetLocation?.timestamp
     ? formatLocationTimestamp(selectedPetLocation.timestamp)
     : selectedPet?.lastSeen || copy.unknown;
@@ -878,15 +879,7 @@ const FiruappDashboard: React.FC = () => {
 
   if (isMobile) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
     pets={filteredDashboardPets}
-    selectedPetId={selectedPetId}
-    mapFocusKey={mapFocusKey}
-    onSelect={(id) => {
-      setSelectedPetId(id);
-      setMapFocusKey((current) => current + 1);
-    }}
     onLocationsChange={handleLocationsChange}
-    alertCount={alertMessages.length}
-    city={selectedPetGpsCity}
     filters={petFilters}
     onFiltersChange={setPetFilters}
     controls={dashboardControls}

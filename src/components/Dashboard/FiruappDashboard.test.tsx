@@ -21,6 +21,8 @@ jest.mock("react-router-dom", () => {
   const React = require("react");
   return {
     useNavigate: () => jest.fn(),
+    useSearchParams: () => React.useState(() => new URLSearchParams()),
+    useLocation: () => ({ pathname: "/owner-dashboard" }),
     Link: React.forwardRef(({ to, children, ...props }: any, ref: any) => <a href={to} ref={ref} {...props}>{children}</a>),
   };
 }, { virtual: true });
@@ -49,11 +51,12 @@ const locations = [
 ];
 
 // Isolate the dashboard's filtering from Leaflet and network requests.
-const MapPreview = ({ pets, onLocationsChange, onSelectPet, petDataMode, showGeofences, mapStyle }: any) => {
+const MapPreview = ({ pets, onLocationsChange, onSelectPet, petDataMode, showGeofences, mapStyle, listOnly }: any) => {
   useEffect(() => {
     onLocationsChange(petDataMode === "mixed" ? [...locations, ...createDemoPetLocations()] : locations);
   }, [onLocationsChange, petDataMode]);
 
+  if (listOnly) return null;
   return (
     <div data-testid="map-pets" data-geofences={showGeofences} data-map-style={mapStyle}>
       {pets.map((pet: any) => (
@@ -220,51 +223,44 @@ const mockMobileViewport = () => {
   return () => { window.matchMedia = previousMatchMedia; };
 };
 
-test("uses the same demo and map controls in the mobile dashboard", async () => {
+test("keeps demo and map options available from the mobile list filters", async () => {
   const restoreMatchMedia = mockMobileViewport();
   try {
     render(<FiruappDashboard />);
-    const controls = within(await screen.findByRole("group", { name: "Dashboard controls" }));
-    await screen.findByRole("heading", { name: "Mis mascotas (2)" });
+    fireEvent.click(await screen.findByRole("button", { name: "Filtrar" }));
+    const controls = within(screen.getByRole("group", { name: "Dashboard controls" }));
     fireEvent.click(controls.getByRole("button", { name: "Demo Data" }));
     await screen.findByRole("heading", { name: "Mis mascotas (4)" });
-    expect(screen.getByRole("button", { name: "Select Bella (Demo)" })).toBeInTheDocument();
-
+    expect(screen.getByRole("button", { name: /Bella \(Demo\)/ })).toBeInTheDocument();
     fireEvent.click(controls.getByRole("button", { name: "Geofences" }));
-    expect(screen.getByTestId("map-pets")).toHaveAttribute("data-geofences", "false");
     fireEvent.click(controls.getByRole("button", { name: "Maps" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Detailed map" }));
+    fireEvent.click(screen.getByRole("button", { name: /Bella \(Demo\)/ }));
+    expect(screen.getByTestId("map-pets")).toHaveAttribute("data-geofences", "false");
     expect(screen.getByTestId("map-pets")).toHaveAttribute("data-map-style", "natural");
-
-    fireEvent.click(controls.getByRole("button", { name: "Demo Data" }));
-    await screen.findByRole("heading", { name: "Mis mascotas (2)" });
-    expectBothPetsOnMap();
+    expect(screen.getByText("En zona segura")).toBeInTheDocument();
   } finally {
     restoreMatchMedia();
   }
 });
 
-test("tapping a mobile marker, chip or pet row requests a fresh map focus without a dialog", async () => {
+test("opens the selected pet's tracking screen from the mobile list", async () => {
   const restoreMatchMedia = mockMobileViewport();
   try {
     render(<FiruappDashboard />);
-    const marker = await screen.findByRole("button", { name: "Select Rocky" });
-    const mapProps = () => (FiruappMapView as jest.Mock).mock.calls.at(-1)[0];
-    const mapContainer = screen.getByTestId("map-pets").closest(".firu-tracking-map") as HTMLElement;
-    mapContainer.scrollIntoView = jest.fn();
-    const chip = screen.getByRole("button", { name: /Rocky/, pressed: false });
-    const row = within(screen.getByRole("region", { name: "Mis mascotas" })).getByRole("button", { name: /Peluche/ });
-
-    expect(mapProps().selectedPetId).toBeUndefined();
-    fireEvent.click(marker);
-    expect(mapProps()).toMatchObject({ selectedPetId: "db-4", mapFocusKey: 1, focusOnPetTap: true });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(chip);
-    expect(mapProps()).toMatchObject({ selectedPetId: "db-4", mapFocusKey: 2 });
-    fireEvent.click(row);
-    expect(mapProps()).toMatchObject({ selectedPetId: "db-1", mapFocusKey: 3 });
-    expect(mapContainer.scrollIntoView).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const list = within(await screen.findByRole("region", { name: "Mis mascotas" }));
+    const pet = await list.findByRole("button", { name: /Rocky/ });
+    expect(screen.queryByTestId("map-pets")).toBeNull();
+    fireEvent.click(pet);
+    expect(screen.queryByRole("region", { name: "Mis mascotas" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Rocky" })).toBeInTheDocument();
+    expect(screen.getByText("GPS en línea")).toBeInTheDocument();
+    expect(screen.getByText("Batería")).toBeInTheDocument();
+    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({
+      selectedPetId: "db-4", petDetail: true, listOnly: false,
+    });
+    expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(screen.getByRole("link", { name: /volver a la lista de mascotas/ })).toHaveAttribute("href", "/owner-dashboard");
   } finally {
     restoreMatchMedia();
   }
