@@ -8,6 +8,7 @@ import LocationOnRoundedIcon from "@mui/icons-material/LocationOnRounded";
 import RouteOutlinedIcon from "@mui/icons-material/RouteOutlined";
 import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import MobileSectionHeader from "../Dashboard/ui/MobileSectionHeader.tsx";
+import { isDemoGeofenceEnabled } from "../Dashboard/ui/dashboardDemoData.ts";
 import MobileNavigation from "../Dashboard/ui/MobileNavigation.tsx";
 import { isGpsOnline, useGpsStatusTime } from "../Dashboard/ui/petConnectivity.ts";
 import { usePetReports } from "../../services/usePetReports.ts";
@@ -65,7 +66,8 @@ export default function MobileRouteHistory({
           {pet?.breed && <span className="firu-trail-breed">{pet.breed}</span>}
           {pet && (lastReported || pet.status === "lost" || report?.status === "lost" || demo) &&
             <PetStatusBadge online={lastReported ? isGpsOnline(lastReported, Math.max(now, Date.now())) : demo}
-              lost={pet.status === "lost" || report?.status === "lost"} zoneStatus={report?.zone ?? pet.zoneStatus} />}
+              lost={pet.status === "lost" || report?.status === "lost"}
+              zoneStatus={demo && !isDemoGeofenceEnabled(pet.id) ? undefined : report?.zone ?? pet.zoneStatus} />}
         </div>
         {pet && <div className="firu-trail-battery"><small>Batería</small><PetBattery value={report?.battery ?? pet.battery} /></div>}
       </header>

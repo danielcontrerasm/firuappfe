@@ -24,6 +24,23 @@ export const demoPets: Pet[] = [
   },
 ];
 
+const demoZoneKey = (petId: string) => `firuapp-demo-zone-enabled:${petId}`;
+
+export function isDemoGeofenceEnabled(petId: string) {
+  if (!demoPets.some(pet => pet.id === petId)) return false;
+  try {
+    return window.localStorage.getItem(demoZoneKey(petId)) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setDemoGeofenceEnabled(petId: string, enabled: boolean) {
+  if (!demoPets.some(pet => pet.id === petId)) throw new Error("Mascota de demostración desconocida.");
+  if (enabled) window.localStorage.removeItem(demoZoneKey(petId));
+  else window.localStorage.setItem(demoZoneKey(petId), "false");
+}
+
 export const createDemoPetLocations = (reportedAt = Date.now()) => {
   const timestamp = new Date(reportedAt - 1000).toISOString();
   return demoPets.map((pet, index) => ({
@@ -52,6 +69,7 @@ export function createDemoGeofence(location: {
     petId,
     petName: location.petName || "",
     name: "Zona de demostración",
+    enabled: isDemoGeofenceEnabled(petId),
     center: [location.latitude, location.longitude] as [number, number],
     radiusMeters: demoPets.find(pet => pet.id === petId)?.status === "lost" ? 520 : 620,
   };

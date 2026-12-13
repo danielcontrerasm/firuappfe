@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import axios from "axios";
 import { useMap } from "react-leaflet";
 import FiruappMapView, { CenterMap } from "./FiruappMapView.tsx";
-import { demoPets } from "./dashboardDemoData.ts";
+import { demoPets, setDemoGeofenceEnabled } from "./dashboardDemoData.ts";
 
 jest.mock("react-leaflet", () => {
   const React = require("react");
@@ -337,6 +337,46 @@ describe("GPS connectivity on the map", () => {
       expect.objectContaining({ petId: 1 }), expect.objectContaining({ petId: 4 }),
     ]));
     expect(onLocationsChange.mock.calls.at(-1)[0]).toHaveLength(2);
+  });
+
+  test("restores each demo zone's saved switch when reopening the map", async () => {
+    const open = () => render(<FiruappMapView pets={demoPets} petDataMode="mock" />);
+    try {
+      setDemoGeofenceEnabled("mock-2", false);
+      const { unmount } = open();
+      expect(await screen.findAllByTestId("map-geofence")).toHaveLength(1);
+      expect(screen.getAllByTestId("map-marker")).toHaveLength(2);
+      unmount();
+      setDemoGeofenceEnabled("mock-2", true);
+      open();
+      expect(await screen.findAllByTestId("map-geofence")).toHaveLength(2);
+      expect((axios.get as jest.Mock).mock.calls.some(([url]) => url.includes("/mock-"))).toBe(false);
+    } finally {
+      setDemoGeofenceEnabled("mock-2", true);
+    }
+  });
+
+  test("draws active and legacy saved zones but leaves disabled zones off the tracking map", async () => {
+    (useMap as jest.Mock).mockReturnValue({ fitBounds: jest.fn(), getSize: () => ({ x: 390, y: 560 }) });
+    const pet = pets[0];
+    const circle = { type: "circle", center: reports[0], radiusMeters: 200, petId: pet.apiId };
+    const zones = [
+      { ...circle, id: 1, name: "Casa", enabled: true },
+      { ...circle, id: 2, name: "Parque", enabled: false },
+      { ...circle, id: 3, name: "Guardería" },
+      { id: 4, name: "Jardín", type: "polygon", enabled: false, petId: pet.apiId,
+        coordinates: [[-74.79, 10.97], [-74.8, 10.98], [-74.81, 10.96]] },
+    ];
+    (axios.get as jest.Mock).mockImplementation(async (url: string) => ({
+      data: url.endsWith("/locations") ? reports : zones,
+    }));
+    render(<FiruappMapView pets={[pet]} mobileTracking />);
+    expect(await screen.findByText("Casa")).toBeInTheDocument();
+    expect(screen.getByText("Guardería")).toBeInTheDocument();
+    expect(screen.queryByText("Parque")).not.toBeInTheDocument();
+    expect(screen.queryByText("Jardín")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("map-geofence")).toHaveLength(2);
+    expect(screen.getByTestId("map-marker")).toBeInTheDocument();
   });
 
   test("hides and restores saved geofences while keeping pet markers visible", async () => {

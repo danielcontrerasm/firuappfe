@@ -5,7 +5,7 @@ import { useMap, useMapEvents } from "react-leaflet";
 import { useLocation, useSearchParams } from "react-router-dom";
 import CustomGeofence from "./CustomGeofence";
 
-jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn(), delete: jest.fn() }));
+jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
 jest.mock("react-router-dom", () => ({
   useSearchParams: jest.fn(),
   useLocation: jest.fn(),
@@ -166,6 +166,52 @@ describe("mobile safe zones", () => {
   });
   afterEach(() => { window.matchMedia = oldMatchMedia; });
 
+  test("saves a zone's enabled state without changing the other zones, even when reopening during the save", async () => {
+    const saved = [{ ...home }, { ...home, id: 3, name: "Parque" }];
+    axios.get.mockImplementation(async url => ({ data: url.endsWith("/api/pets") ? [rocky] : saved.map(zone => ({ ...zone })) }));
+    let finishSave;
+    axios.put.mockImplementationOnce((url, { enabled }) => new Promise(resolve => {
+      finishSave = () => {
+        saved[0].enabled = enabled;
+        resolve({ data: { ...saved[0] } });
+      };
+    })).mockImplementationOnce(async (url, { enabled }) => {
+      saved[0].enabled = enabled;
+      return { data: { ...saved[0] } };
+    });
+
+    const firstVisit = render(<CustomGeofence />);
+    const casa = await screen.findByRole("switch", { name: /Casa/ });
+    expect(casa).toBeChecked();
+    fireEvent.click(casa);
+    expect(casa).toBeDisabled();
+    expect(axios.put).toHaveBeenCalledWith(expect.stringMatching(/\/api\/geofences\/4\/2\/enabled$/), { enabled: false }, expect.anything());
+    firstVisit.unmount();
+
+    render(<CustomGeofence />);
+    await act(async () => finishSave());
+    const reopened = await screen.findByRole("switch", { name: /Casa/ });
+    expect(reopened).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: /Parque/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Ver Casa en el mapa" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(reopened);
+    await waitFor(() => expect(reopened).toBeChecked());
+    expect(axios.put).toHaveBeenLastCalledWith(expect.stringMatching(/\/api\/geofences\/4\/2\/enabled$/), { enabled: true }, expect.anything());
+    expect(axios.delete).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test("keeps the confirmed switch state when saving fails and allows retry", async () => {
+    axios.get.mockImplementation(async url => ({ data: url.endsWith("/api/pets") ? [rocky] : [{ ...home, enabled: false }] }));
+    axios.put.mockRejectedValueOnce({ response: { status: 403 } });
+    render(<CustomGeofence />);
+    const casa = await screen.findByRole("switch", { name: /Casa/ });
+    fireEvent.click(casa);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tu cuenta no tiene permiso");
+    expect(casa).not.toBeChecked();
+    expect(casa).toBeEnabled();
+  });
+
   test("keeps the linked pet selected while loading and expands only that pet's zone", async () => {
     let resolvePets;
     axios.get.mockImplementation(url => url.endsWith("/api/pets")
@@ -250,14 +296,22 @@ describe("mobile safe zones", () => {
     expect(screen.getByRole("button", { name: "Guardar zona" })).toBeDisabled();
   });
 
-  test("opens a demo collar's zone in read-only mode without pet or geofence requests", async () => {
+  test("opens the demo zone and remembers its switch on this device without sending API requests", async () => {
     useSearchParams.mockReturnValue([new URLSearchParams("petId=mock-3"), jest.fn()]);
-    render(<CustomGeofence />);
+    const firstVisit = render(<CustomGeofence />);
     await waitFor(() => expect(screen.getByText("Zona segura · 520 m")).toBeVisible());
     fireEvent.click(screen.getByRole("button", { name: "Ver Zona de demostración en el mapa" }));
     expect(screen.getByRole("group", { name: "Controles del mapa" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver al mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=mock-3");
     expect(screen.queryByRole("button", { name: /Eliminar|Nueva geocerca/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(screen.getByRole("switch")).not.toBeChecked());
+    firstVisit.unmount();
+    render(<CustomGeofence />);
+    expect(await screen.findByRole("switch")).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(screen.getByRole("switch")).toBeChecked());
     expect(axios.get).not.toHaveBeenCalled();
+    expect(axios.put).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import axios from "axios";
 import FiruappDashboard from "./FiruappDashboard.tsx";
 import FiruappMapView from "./ui/FiruappMapView.tsx";
-import { createDemoPetLocations } from "./ui/dashboardDemoData.ts";
+import { createDemoPetLocations, setDemoGeofenceEnabled } from "./ui/dashboardDemoData.ts";
 
 jest.mock("axios", () => ({ get: jest.fn() }));
 jest.mock("sockjs-client", () => jest.fn());
@@ -273,6 +273,23 @@ test("switches between last-known and live locations, trails, and all pets on mo
     expect(list.getByRole("link", { name: "Ver recorrido de Rocky" })).toHaveAttribute("href", "/routes/recent?petId=4");
     expect(list.getByRole("link", { name: "Ver geocerca de Rocky" })).toHaveAttribute("href", "/geofence?petId=4");
   } finally {
+    restoreMatchMedia();
+  }
+});
+
+test("shows the mobile demo pet online when its safe zone is disabled", async () => {
+  const restoreMatchMedia = mockMobileViewport();
+  const previousUrl = window.location.href;
+  try {
+    setDemoGeofenceEnabled("mock-2", false);
+    window.history.replaceState(null, "", "/owner-dashboard?pet=mock-2");
+    render(<FiruappDashboard />);
+    const sheet = within(await screen.findByRole("region", { name: "Ubicación de Bella (Demo)" }));
+    expect(await sheet.findByText("En línea")).toBeInTheDocument();
+    expect(sheet.queryByText("En zona segura")).not.toBeInTheDocument();
+  } finally {
+    setDemoGeofenceEnabled("mock-2", true);
+    window.history.replaceState(null, "", previousUrl);
     restoreMatchMedia();
   }
 });

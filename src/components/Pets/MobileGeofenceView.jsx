@@ -19,15 +19,31 @@ function ZoneIcon({ name }) {
   return <PlaceOutlinedIcon />;
 }
 
+export function GeofenceSwitch({ zone, onToggle, readOnly = false }) {
+  const enabled = zone.enabled !== false;
+  const message = zone.toggleError || (zone.togglePending ? "Guardando cambio…" : zone.toggleUnavailable);
+  const messageId = React.useId();
+  return <>
+    <button type="button" role="switch" className="firu-zone-switch"
+      aria-checked={enabled} aria-label={`Zona segura ${zone.name}${zone.petName ? ` de ${zone.petName}` : ""}`}
+      aria-describedby={message ? messageId : undefined}
+      disabled={readOnly || zone.togglePending || Boolean(zone.toggleUnavailable)}
+      onClick={() => onToggle(zone, !enabled)}>
+      <span aria-hidden="true" />
+    </button>
+    {message && <p id={messageId} className="firu-zone-change" role={zone.toggleError ? "alert" : "status"}>{message}</p>}
+  </>;
+}
+
 export default function MobileGeofenceView({
   petId, selectedPet, pets, onSelectPet, loadingPets, loading, error, demo, zones,
   limitReached, plan, loadingPlan, feedback, creating, onStart, onCancel, name,
   setName, mode, setMode, radius, setRadius, pointCount, canSave, saving, onSave,
-  onDelete, renderMap,
+  onDelete, onToggle, renderMap,
 }) {
   const [expandedZone, setExpandedZone] = useState(null);
   const unavailable = !loadingPets && petId !== "all" && !selectedPet;
-  const hint = demo ? "Zona de demostración · Solo lectura"
+  const hint = demo ? "Demostración · El estado se guarda en este dispositivo"
     : error || (loadingPets || loading ? "Cargando zonas seguras…"
       : unavailable ? "Esta mascota no está disponible."
       : !pets.length ? "Aún no tienes mascotas registradas."
@@ -96,21 +112,27 @@ export default function MobileGeofenceView({
               {zones.map(zone => {
                 const key = JSON.stringify([zone.petId, zone.id]);
                 const expanded = expandedZone === key;
+                const enabled = zone.enabled !== false;
+                const ownerLabel = petId === "all" && zone.petName ? ` de ${zone.petName}` : "";
                 return (
                   <li key={key}>
-                    <button type="button" className="firu-zone-row" aria-expanded={expanded}
-                      aria-label={`${expanded ? "Ocultar" : "Ver"} ${zone.name} en el mapa${petId === "all" ? ` de ${zone.petName}` : ""}`}
-                      onClick={() => setExpandedZone(expanded ? null : key)}>
-                      <span className="firu-zone-symbol"><ZoneIcon name={zone.name} /></span>
-                      <span className="firu-zone-details"><strong>{zone.name}</strong>
-                        <small>{petId === "all" && zone.petName ? `${zone.petName} · ` : ""}
-                          {zone.type === "circle" ? `Zona segura · ${Math.round(zone.radiusMeters)} m` : `Polígono · ${zone.coordinates.length} puntos`}</small>
-                      </span>
-                      <ExpandMoreRoundedIcon className="firu-zone-chevron" />
-                    </button>
+                    <div className="firu-zone-controls">
+                      <button type="button" className="firu-zone-row" aria-expanded={expanded}
+                        aria-label={`${expanded ? "Ocultar" : "Ver"} ${zone.name} en el mapa${ownerLabel}`}
+                        onClick={() => setExpandedZone(expanded ? null : key)}>
+                        <span className="firu-zone-symbol"><ZoneIcon name={zone.name} /></span>
+                        <span className="firu-zone-details"><strong>{zone.name}</strong>
+                          <small>{petId === "all" && zone.petName ? `${zone.petName} · ` : ""}
+                            {zone.type === "circle" ? `Zona segura · ${Math.round(zone.radiusMeters)} m` : `Polígono · ${zone.coordinates.length} puntos`}
+                            {!enabled && " · Inactiva"}</small>
+                        </span>
+                        <ExpandMoreRoundedIcon className="firu-zone-chevron" />
+                      </button>
+                      <GeofenceSwitch zone={zone} onToggle={onToggle} readOnly={!onToggle} />
+                    </div>
                     {expanded && <div className="firu-zone-preview">
                       <div className="firu-zone-map">{renderMap([zone])}</div>
-                      {!demo && <button type="button" className="firu-zone-delete" onClick={() => onDelete(zone)}>
+                      {!demo && <button type="button" className="firu-zone-delete" disabled={zone.togglePending} onClick={() => onDelete(zone)}>
                         <DeleteOutlineRoundedIcon />{Number(zone.id) > 0 ? "Eliminar zona" : `Eliminar las zonas de ${zone.petName}`}
                       </button>}
                     </div>}

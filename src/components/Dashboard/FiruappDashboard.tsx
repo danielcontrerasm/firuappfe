@@ -7,7 +7,7 @@ import FiruappMapView from "./ui/FiruappMapView.tsx";
 import FiruappPetsList from "./ui/FiruappPetList.tsx";
 import DashboardControls from "./ui/DashboardControls.tsx";
 import FiruappMainHeader from "./ui/FiruappMainHeader.tsx";
-import { demoPets } from "./ui/dashboardDemoData.ts";
+import { demoPets, isDemoGeofenceEnabled } from "./ui/dashboardDemoData.ts";
 import { MapStyle, Pet, PetDataMode, firuColors } from "./ui/FiruappStyles.ts";
 import { isGpsOnline, useGpsStatusTime } from "./ui/petConnectivity.ts";
 import {
@@ -603,7 +603,9 @@ const FiruappDashboard: React.FC = () => {
   }, [fetchDatabasePets]);
 
   useEffect(() => {
-    const nextPets = demoEnabled ? [...databasePets, ...demoPets] : databasePets;
+    const nextPets = demoEnabled ? [...databasePets, ...demoPets.map(pet =>
+      isDemoGeofenceEnabled(pet.id) ? pet : { ...pet, zoneStatus: undefined }
+    )] : databasePets;
     setDashboardPets(nextPets);
     setSelectedPetId((currentSelectedId) =>
       nextPets.some((pet) => pet.id === currentSelectedId)

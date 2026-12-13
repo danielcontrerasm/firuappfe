@@ -17,6 +17,7 @@ import { buildApiUrl } from "../../../config/runtime";
 import { isGpsOnline, useGpsStatusTime } from "./petConnectivity.ts";
 import { extractPetLocations, normalizePetZone, readPetBattery, PetZone } from "../../../services/petData.ts";
 import { isOwnedByCurrentUser } from "../../../services/auth.ts";
+import { getPetGeofences } from "../../../services/geofences.ts";
 
 interface PetLocation {
   id: string | number;
@@ -197,6 +198,8 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
 
   return geofences
     .map((geofence: any, index: number) => {
+      if (!geofence || geofence.enabled === false) return null;
+      if (geofence.petId != null && String(geofence.petId) !== pet.id) return null;
       const type = (geofence?.type || geofence?.shape || "").toLowerCase();
       const name = geofence?.name ?? geofence?.label;
       const center = normalizeCircleCenter(geofence);
@@ -627,9 +630,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
       const responses = await Promise.all(
         petsForGeofences.map(async (pet) => {
           try {
-            const response = await axios.get(buildApiUrl(`/api/geofences/${pet.id}`), {
-              headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-            });
+            const response = await getPetGeofences(pet.id, token);
             return normalizeGeofences(response.data, pet);
           } catch (error) {
             console.error(`Error fetching geofences for ${pet.name}:`, error);
@@ -732,7 +733,8 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   const visibleZones = petGeofences.filter(zone => visiblePetIds.has(zone.petId));
   const demoZones: PetGeofence[] = displayMarkers
     .filter(pet => String(pet.petId ?? pet.id).startsWith("mock-"))
-    .map(createDemoGeofence);
+    .map(createDemoGeofence)
+    .filter(zone => zone.enabled);
   const zones = showGeofences ? [...demoZones, ...visibleZones] : [];
   const fullMap = petDetail || mobileTracking;
 
