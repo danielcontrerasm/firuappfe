@@ -25,8 +25,11 @@ export default function MobileNavigation({ trackingPet }: { trackingPet?: Pet })
     <nav className="firu-mobile-nav" aria-label="Navegación principal">
       {tabs.map(({ to, label, Icon }) => {
         const active = pathname === to || (label === "Más" && !tabs.some(tab => tab.to === pathname));
-        const href = to === "/routes/recent" && trackingPet?.apiId
-          ? `${to}?petId=${encodeURIComponent(trackingPet.apiId)}` : to;
+        let href = to;
+        if (trackingPet && to === "/routes/recent") {
+          href = trackingPet.apiId ? `${to}?petId=${encodeURIComponent(trackingPet.apiId)}`
+            : `/owner-dashboard?pet=${encodeURIComponent(trackingPet.id)}&view=route`;
+        }
         return (
           <Link key={to} to={href} className={active ? "is-active" : ""} aria-current={active ? "page" : false}
             aria-label={trackingPet && label === "Mapa" ? "Mapa, volver a la lista de mascotas" : undefined}>

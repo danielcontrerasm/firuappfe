@@ -54,6 +54,26 @@ const expectViewportUnchanged = () => {
   expect(map.setView).not.toHaveBeenCalled();
 };
 
+test("opens the linked pet's geofences after the pet list loads", async () => {
+  let resolvePets;
+  const pendingPets = new Promise((resolve) => { resolvePets = resolve; });
+  useSearchParams.mockReturnValue([new URLSearchParams("petId=4"), jest.fn()]);
+  axios.get.mockImplementation((url) => url.endsWith("/api/pets")
+    ? pendingPets
+    : Promise.resolve({ data: [{ ...savedGeofences[0], petId: 4 }] }));
+
+  render(<CustomGeofence />);
+  expect(axios.get.mock.calls.every(([url]) => url.endsWith("/api/pets"))).toBe(true);
+  await act(async () => {
+    resolvePets({ data: [...pets, { id: 4, name: "Rocky" }] });
+  });
+
+  expect(await screen.findByText("1 SAVED")).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Rocky" }).selected).toBe(true);
+  expect(axios.get.mock.calls.filter(([url]) => url.includes("/api/geofences/")).map(([url]) => new URL(url).pathname))
+    .toEqual(["/api/geofences/4"]);
+});
+
 test("fits saved geofences on load but preserves the viewport while adding polygon vertices", async () => {
   render(<CustomGeofence />);
   await screen.findByText("1 SAVED");

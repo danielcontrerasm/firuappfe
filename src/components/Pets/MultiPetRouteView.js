@@ -170,7 +170,7 @@ const MultiPetRouteView = ({ apiBaseUrl = buildApiUrl("/api/pets") }) => {
   const initialPetId = new URLSearchParams(window.location.search).get("petId");
   const [routePets, setRoutePets] = useState([]);
   const [routePoints, setRoutePoints] = useState([]);
-  const [selectedPetId, setSelectedPetId] = useState(initialPetId);
+  const [selectedPetId, setSelectedPetId] = useState(null);
   const [mapStyle, setMapStyle] = useState("clean");
   const [loadingPets, setLoadingPets] = useState(true);
   const [loadingRoute, setLoadingRoute] = useState(false);

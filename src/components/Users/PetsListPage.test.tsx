@@ -3,6 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import axios from "axios";
 import PetsListPage from "./PetsListPage.tsx";
 
+jest.mock("react-router-dom", () => ({
+  Link: ({ to, children, ...props }: any) => <a href={to} {...props}>{children}</a>,
+}), { virtual: true });
 jest.mock("axios", () => ({ get: jest.fn() }));
 jest.mock("../../services/usePetImage.ts", () => ({
   petImageEndpoint: () => undefined,
@@ -32,6 +35,8 @@ test("compact mobile rows show the correct collar reading and open actions for t
     expect(within(milo).getByText("Se busca")).toBeInTheDocument();
     expect(within(milo).getByText("0%")).toBeInTheDocument();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver recorrido de Milo" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(screen.getByRole("link", { name: "Ver geocerca de Luna" })).toHaveAttribute("href", "/geofence?petId=1");
 
     fireEvent.click(milo);
     const menu = within(screen.getByRole("menu"));

@@ -46,7 +46,7 @@ interface PetGeofence {
 interface MapViewProps {
   apiUrl?: string;
   petDetail?: boolean;
-  listOnly?: boolean;
+  compactControls?: boolean;
   pets?: Pet[];
   petDataMode?: PetDataMode;
   showGeofences?: boolean;
@@ -380,7 +380,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   pets = [],
   petDataMode = "database",
   petDetail = false,
-  listOnly = false,
+  compactControls = false,
   locationCity,
   onSelectPet,
   selectedPetId,
@@ -441,10 +441,10 @@ const FiruappMapView: React.FC<MapViewProps> = ({
         .map((pet) => String(pet.apiId || pet.id)),
     [pets, petDetail]
   );
-  const mapPets = useMemo(() => {
-    if (listOnly) return [];
-    return petDetail ? pets.filter(pet => pet.id === selectedPetId) : pets;
-  }, [listOnly, petDetail, pets, selectedPetId]);
+  const mapPets = useMemo(
+    () => petDetail ? pets.filter(pet => pet.id === selectedPetId) : pets,
+    [petDetail, pets, selectedPetId]
+  );
   const visiblePetIds = useMemo(
     () =>
       new Set(
@@ -662,7 +662,6 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   const activeMapStyle = mapStyles[mapStyle];
   const mapCityLabel = locationCity || displayMarkers.find((marker) => marker.city)?.city || "GPS city";
 
-  if (listOnly) return null;
   if (petDetail && !displayMarkers.length) {
     return (
       <div className="firu-detail-map-empty" role="status">
@@ -875,7 +874,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
           />
           <MapResizeSync resizeKey={mapResizeKey} />
           <CenterMap markers={displayMarkers} selectionKey={selectionKey} selectedPetId={detailPetApiId || selectedPetId} focusOnPetTap={focusOnPetTap} />
-          <MapControls petDetail={petDetail} coordinates={displayMarkers.map(pet => [pet.latitude, pet.longitude])} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
+          <MapControls compact={petDetail || compactControls} coordinates={displayMarkers.map(pet => [pet.latitude, pet.longitude])} cleanLayer={mapStyle === "clean"} onToggleLayer={() => setMapStyle(mapStyle === "natural" ? "clean" : "natural")} />
 
           {showGeofences && displayMarkers
             .filter((pet) => String(pet.petId ?? pet.id).startsWith("mock-"))

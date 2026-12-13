@@ -1,0 +1,53 @@
+.firu-welcome-screen {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  color: #0b2330;
+  text-align: center;
+  text-decoration: none;
+  background: #cfe8fa;
+}
+
+.firu-welcome-screen::before {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  background: var(--welcome-background) center / cover;
+  filter: blur(14px);
+}
+
+.firu-welcome-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.firu-welcome-heading {
+  --logo-size: min(78vw, 38dvh);
+  position: relative;
+  padding-top: max(6.1dvh, env(safe-area-inset-top));
+}
+
+.firu-welcome-heading .firu-brand-stacked .firu-brand-image {
+  width: var(--logo-size);
+  height: var(--logo-size);
+}
+
+.firu-welcome-heading p {
+  margin: calc(var(--logo-size) * -.21) 0 0;
+  font-size: clamp(16px, min(6.6vw, 3.6dvh), 32px);
+  line-height: 1.16;
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+
+.firu-welcome-screen:focus-visible {
+  outline: 3px solid #006c58;
+  outline-offset: -5px;
+}

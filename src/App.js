@@ -1,6 +1,7 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import Login from "./components/Auth/Login";
+import WelcomeScreen from "./components/Auth/WelcomeScreen";
 import Register from "./components/Auth/Register";
 import CustomGeofence from "./components/Pets/CustomGeofence";
 import DashboardLayout from "./components/Dashboard/DashboardLayout";
@@ -37,7 +38,7 @@ function App() {
     <PlanProvider>
       <Routes>
       {/* Default routes */}
-      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/" element={<WelcomeScreen />} />
 
       {/* Public routes */}
       <Route path="/login" element={<Login />} />

@@ -52,6 +52,8 @@ export default function MobileTrackingDashboard({ pets, onLocationsChange, filte
 }) {
   const [params, setParams] = useSearchParams();
   const selectedPet = pets.find(pet => pet.id === params.get("pet"));
+  const view = selectedPet ? params.get("view") : null;
+  const showGeofences = view === "geofence" || (view !== "route" && controls.showGeofences);
   const [showFilters, setShowFilters] = useState(false);
   const selectPet = (id: string) => {
     setParams(previous => {
@@ -68,20 +70,26 @@ export default function MobileTrackingDashboard({ pets, onLocationsChange, filte
         <header className="firu-tracking-header"><FiruBrand horizontal /></header>
       )}
       <main>
-        <div className={selectedPet ? "firu-tracking-map" : undefined}>
+        <div className="firu-tracking-map" role="region" aria-label="Mapa en vivo">
           <FiruappMapView
             pets={pets}
             petDataMode={petDataMode}
-            listOnly={!selectedPet}
             petDetail={Boolean(selectedPet)}
             focusOnPetTap
+            compactControls
+            onSelectPet={selectPet}
+            mapResizeKey={selectedPet?.id || "overview"}
             selectedPetId={selectedPet?.id}
             onLocationsChange={onLocationsChange}
-            showGeofences={controls.showGeofences}
+            showGeofences={showGeofences}
             mapStyle={controls.mapStyle}
           />
+          {view === "route" && selectedPet?.id.startsWith("mock-") && (
+            <p className="firu-route-empty-note" role="status">Esta mascota de demostración aún no tiene recorridos guardados.</p>
+          )}
         </div>
         {!selectedPet && <section className="firu-pets-sheet firu-tracking-list" aria-label="Mis mascotas">
+          <div className="firu-sheet-handle" aria-hidden="true" />
           <div className="firu-section-heading"><h1>Mis mascotas ({pets.length})</h1><Link to="/pets">Ver todas <ChevronRightIcon /></Link></div>
           <div className="firu-pet-search">
             <label><SearchIcon /><input aria-label="Buscar mascota" placeholder="Buscar mascota…" value={filters.petName} onChange={e => onFiltersChange(current => ({ ...current, petName: e.target.value }))} /></label>

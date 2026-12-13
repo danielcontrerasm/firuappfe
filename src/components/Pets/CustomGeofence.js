@@ -256,59 +256,43 @@ const CustomGeofence = () => {
   }, [token]);
 
   useEffect(() => {
-    if (activePetId === "all") return;
+    if (!selectedPet) return;
     if (filteredPets.some((pet) => pet.id === String(activePetId))) return;
     if (filteredPets.length === 1) {
       handlePetSelection(filteredPets[0].id);
     }
-  }, [activePetId, filteredPets, handlePetSelection]);
+  }, [activePetId, filteredPets, handlePetSelection, selectedPet]);
 
   useEffect(() => {
+    if (loadingPets) return;
+
+    let cancelled = false;
+    const petsToLoad = activePetId === "all" ? pets : selectedPet ? [selectedPet] : [];
+    setStoredGeofences([]);
+    setLoading(true);
+
     const fetchStoredGeofences = async () => {
-      setLoading(true);
-      try {
-        if (activePetId === "all") {
-          if (!pets.length) {
-            setStoredGeofences([]);
-            return;
-          }
-
-          const responses = await Promise.all(
-            pets.map(async (pet) => {
-              try {
-                const response = await axios.get(buildApiUrl(`/api/geofences/${pet.id}`), {
-                  headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-                });
-
-                return normalizeGeofences(response.data, pet.id, undefined, pet);
-              } catch (error) {
-                console.error(`Error fetching stored geofences for ${pet.name}:`, error);
-                return [];
-              }
-            })
-          );
-
-          setStoredGeofences(responses.flat());
-        } else {
-          const response = await axios.get(
-            buildApiUrl(`/api/geofences/${activePetId}`),
-            {
-              headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-            }
-          );
-
-          setStoredGeofences(normalizeGeofences(response.data, activePetId, undefined, selectedPet));
+      const results = await Promise.all(petsToLoad.map(async (pet) => {
+        try {
+          const response = await axios.get(buildApiUrl(`/api/geofences/${encodeURIComponent(pet.id)}`), {
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          });
+          return normalizeGeofences(response.data, pet.id, undefined, pet);
+        } catch (error) {
+          console.error(`Error fetching stored geofences for ${pet.name}:`, error);
+          return [];
         }
-      } catch (error) {
-        console.error("Error fetching stored geofences:", error);
-        setStoredGeofences([]);
-      } finally {
+      }));
+
+      if (!cancelled) {
+        setStoredGeofences(results.flat());
         setLoading(false);
       }
     };
 
     fetchStoredGeofences();
-  }, [activePetId, pets, selectedPet, token]);
+    return () => { cancelled = true; };
+  }, [activePetId, loadingPets, pets, selectedPet, token]);
 
   const handlePetFilterChange = (event) => {
     handlePetSelection(event.target.value);
@@ -322,7 +306,7 @@ const CustomGeofence = () => {
 
   const handleStartGeofence = () => {
     setPlanFeedback("");
-    if (activePetId === "all") {
+    if (!selectedPet) {
       alert("Select one pet before creating a new geofence.");
       return;
     }
@@ -356,7 +340,7 @@ const CustomGeofence = () => {
 
   const handleSaveGeofence = async () => {
     setPlanFeedback("");
-    if (activePetId === "all") {
+    if (!selectedPet) {
       alert("Select one pet before saving a new geofence.");
       return;
     }
@@ -457,10 +441,12 @@ const CustomGeofence = () => {
         </p>
       </div>
 
-      <Alert severity={geofenceLimitReached ? "warning" : "info"} sx={{ mb: 1.5 }}>
+      <Alert severity={geofenceLimitReached || (!loadingPets && activePetId !== "all" && !selectedPet) ? "warning" : "info"} sx={{ mb: 1.5 }}>
         {activePetId === "all"
           ? "Selecciona una mascota para crear una zona segura."
-          : isAdmin
+          : !selectedPet
+            ? (loadingPets ? "Cargando mascota…" : "Esta mascota no está disponible.")
+            : isAdmin
             ? "Administrador: puedes crear geocercas sin límite de plan."
             : `Geocercas de ${selectedPetLabel}: ${selectedPetGeofenceCount} de ${limits.geofencesPerPet} disponibles en ${plan}.`}
       </Alert>
@@ -583,7 +569,7 @@ const CustomGeofence = () => {
 
         {isMobile && <div className="firu-mobile-zone-create firu-mobile-only">
           <label>Mascota<select aria-label="Mascota para la zona segura" value={activePetId} onChange={handlePetFilterChange}><option value="all">Todas las mascotas</option>{filteredPets.map(pet => <option key={pet.id} value={pet.id}>{pet.name}</option>)}</select></label>
-          <button type="button" className="firu-primary-button" disabled={!filteredPets.length || loadingPets} onClick={() => {
+          <button type="button" className="firu-primary-button" disabled={!filteredPets.length || loadingPets || (activePetId !== "all" && !selectedPet)} onClick={() => {
             const targetPet = activePetId === "all" ? filteredPets[0] : selectedPet;
             if (!targetPet) return;
             const targetCount = storedGeofences.filter((geofence) => String(geofence.petId) === String(targetPet.id)).length;
@@ -667,7 +653,7 @@ const CustomGeofence = () => {
             style={isMobile ? { display: "none" } : undefined}
             className={`firu-route-tool firu-geofence-button ${isCreatingGeofence ? "active" : ""}`}
             onClick={handleStartGeofence}
-            disabled={activePetId === "all" || geofenceLimitReached}
+            disabled={!selectedPet || geofenceLimitReached}
           >
             {isMobile ? "Crear" : "Create"}
           </button>
@@ -704,7 +690,7 @@ const CustomGeofence = () => {
           <button
             className="firu-route-tool firu-geofence-button"
             onClick={handleSaveGeofence}
-            disabled={geofenceLimitReached || !isCreatingGeofence || (drawMode === "circle" ? !circleCenter : polygon.length < 3)}
+            disabled={!selectedPet || geofenceLimitReached || !isCreatingGeofence || (drawMode === "circle" ? !circleCenter : polygon.length < 3)}
           >
             {isMobile ? "Guardar" : "Save"}
           </button>

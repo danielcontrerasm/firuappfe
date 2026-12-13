@@ -98,7 +98,27 @@
   .firu-tracking-header .firu-brand-image { width: 62px; height: 62px; }
   .firu-mobile-option-header { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
   .firu-mobile-option-header .firu-brand-image { width: 62px; height: 62px; }
-  .firu-pets-sheet.firu-tracking-list { margin: 0; padding-top: 20px; }
+  .firu-pets-sheet.firu-tracking-list { margin-top: -12px; padding: 10px 18px 16px; }
+  .firu-mobile-tracking:not(.firu-pet-detail) .firu-tracking-map {
+    height: clamp(225px, 42dvh, 445px);
+    isolation: isolate;
+  }
+  .firu-mobile-tracking .firu-tracking-map .firu-live-map { height: 100%; min-height: 0; }
+  .firu-mobile-tracking:not(.firu-pet-detail) .leaflet-bottom { bottom: 12px; }
+  .firu-pet-list-item { border-bottom: 1px solid var(--firu-line); }
+  .firu-pet-list-item .firu-mobile-pet-row { border-bottom: 0; }
+  .firu-pet-links { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 0 7px 47px; }
+  .firu-pet-links a {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 36px;
+    color: #087364; text-decoration: none; font-size: 12px; font-weight: 650;
+  }
+  .firu-pet-links a:hover { text-decoration: underline; }
+  .firu-pet-links svg { font-size: 17px; }
+  .firu-route-empty-note {
+    position: absolute; top: 12px; left: 16px; right: 16px; z-index: 1000;
+    margin: 0; padding: 12px 16px; border-radius: 12px; background: white;
+    box-shadow: 0 2px 8px #10264020; color: #34485c; font-size: 14px;
+  }
   .firu-mobile-tracking.firu-pet-detail {
     display: flex;
     flex-direction: column;

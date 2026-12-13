@@ -57,6 +57,28 @@ const latestRangeRequest = () => axios.get.mock.calls
   .filter((url) => url.pathname.endsWith("/1/route/range"))
   .pop();
 
+test("opens the linked pet's route once its record is available", async () => {
+  const previousUrl = window.location.href;
+  window.history.replaceState(null, "", "/routes/recent?petId=1");
+  let resolvePets;
+  const pendingPets = new Promise((resolve) => { resolvePets = resolve; });
+  axios.get.mockImplementation((url) => url.endsWith("/api/pets")
+    ? pendingPets
+    : Promise.resolve(responseFor(url)));
+  try {
+    render(<MultiPetRouteView />);
+    expect(axios.get.mock.calls.every(([url]) => url.endsWith("/api/pets"))).toBe(true);
+    await act(async () => {
+      resolvePets({ data: [{ id: 2, name: "Luna" }, { id: 1, name: "Peluche" }] });
+    });
+    expect(await screen.findByText(/Lat: 10\.97307/)).toBeInTheDocument();
+    expect(axios.get.mock.calls.filter(([url]) => url.endsWith("/route")).map(([url]) => new URL(url).pathname))
+      .toEqual(["/api/pets/1/route"]);
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+  }
+});
+
 test("requires a selected pet before applying a recent period", async () => {
   render(<MultiPetRouteView />);
   await screen.findByRole("button", { name: "Select Peluche" });

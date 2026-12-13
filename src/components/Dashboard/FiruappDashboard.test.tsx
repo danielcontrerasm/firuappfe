@@ -51,12 +51,11 @@ const locations = [
 ];
 
 // Isolate the dashboard's filtering from Leaflet and network requests.
-const MapPreview = ({ pets, onLocationsChange, onSelectPet, petDataMode, showGeofences, mapStyle, listOnly }: any) => {
+const MapPreview = ({ pets, onLocationsChange, onSelectPet, petDataMode, showGeofences, mapStyle }: any) => {
   useEffect(() => {
     onLocationsChange(petDataMode === "mixed" ? [...locations, ...createDemoPetLocations()] : locations);
   }, [onLocationsChange, petDataMode]);
 
-  if (listOnly) return null;
   return (
     <div data-testid="map-pets" data-geofences={showGeofences} data-map-style={mapStyle}>
       {pets.map((pet: any) => (
@@ -231,11 +230,12 @@ test("keeps demo and map options available from the mobile list filters", async 
     const controls = within(screen.getByRole("group", { name: "Dashboard controls" }));
     fireEvent.click(controls.getByRole("button", { name: "Demo Data" }));
     await screen.findByRole("heading", { name: "Mis mascotas (4)" });
-    expect(screen.getByRole("button", { name: /Bella \(Demo\)/ })).toBeInTheDocument();
+    const list = within(screen.getByRole("region", { name: "Mis mascotas" }));
+    expect(list.getByRole("button", { name: /Bella \(Demo\)/ })).toBeInTheDocument();
     fireEvent.click(controls.getByRole("button", { name: "Geofences" }));
     fireEvent.click(controls.getByRole("button", { name: "Maps" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Detailed map" }));
-    fireEvent.click(screen.getByRole("button", { name: /Bella \(Demo\)/ }));
+    fireEvent.click(list.getByRole("button", { name: /Bella \(Demo\)/ }));
     expect(screen.getByTestId("map-pets")).toHaveAttribute("data-geofences", "false");
     expect(screen.getByTestId("map-pets")).toHaveAttribute("data-map-style", "natural");
     expect(screen.getByText("En zona segura")).toBeInTheDocument();
@@ -250,14 +250,16 @@ test("opens the selected pet's tracking screen from the mobile list", async () =
     render(<FiruappDashboard />);
     const list = within(await screen.findByRole("region", { name: "Mis mascotas" }));
     const pet = await list.findByRole("button", { name: /Rocky/ });
-    expect(screen.queryByTestId("map-pets")).toBeNull();
+    expectBothPetsOnMap();
+    expect(list.getByRole("link", { name: "Ver recorrido de Rocky" })).toHaveAttribute("href", "/routes/recent?petId=4");
+    expect(list.getByRole("link", { name: "Ver geocerca de Rocky" })).toHaveAttribute("href", "/geofence?petId=4");
     fireEvent.click(pet);
     expect(screen.queryByRole("region", { name: "Mis mascotas" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Rocky" })).toBeInTheDocument();
     expect(screen.getByText("GPS en línea")).toBeInTheDocument();
     expect(screen.getByText("Batería")).toBeInTheDocument();
     expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0]).toMatchObject({
-      selectedPetId: "db-4", petDetail: true, listOnly: false,
+      selectedPetId: "db-4", petDetail: true,
     });
     expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=4");
     expect(screen.getByRole("link", { name: /volver a la lista de mascotas/ })).toHaveAttribute("href", "/owner-dashboard");

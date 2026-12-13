@@ -1,91 +1,122 @@
-body {
-  font-family: "Inter", sans-serif;
-  background: linear-gradient(135deg, #5fc3e4, #e55d87);
-  height: 100vh;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+@media (max-width: 899.95px) {
+  .firu-auth-page.firu-login-page {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: calc(clamp(24px, 6svh, 64px) + env(safe-area-inset-top, 0px)) 0 0 !important;
+    background: white !important;
+  }
 
-.login-page {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
+  .firu-auth-page.firu-login-page .firu-auth-card {
+    box-sizing: border-box;
+    width: calc(100% - 44px);
+    padding: 0;
+    max-width: 392px;
+  }
 
-.login-card {
-  background: white;
-  border-radius: 20px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-  padding: 40px;
-  width: 350px;
-  text-align: center;
-}
+  .firu-login-page .firu-login-heading {
+    margin-bottom: clamp(20px, 3.5svh, 32px);
+  }
 
-.login-card h2 {
-  margin-bottom: 10px;
-  color: #333;
-}
+  .firu-login-heading .firu-brand.firu-brand-stacked {
+    display: flex;
+    width: min(208px, 58vw);
+    height: clamp(128px, 18svh, 158px);
+    margin: 0 auto clamp(18px, 3svh, 28px);
+    overflow: hidden;
+  }
 
-.subtitle {
-  color: #888;
-  margin-bottom: 20px;
-  font-size: 0.9em;
-}
+  .firu-login-page .firu-brand-stacked .firu-brand-image {
+    width: auto;
+    height: 176%;
+    max-width: none;
+    transform: translateY(5.5%);
+  }
 
-form {
-  display: flex;
-  flex-direction: column;
-}
+  .firu-login-page .firu-login-heading h1 {
+    margin: 0;
+    font-size: clamp(20px, 5.4vw, 25px);
+    font-weight: 750;
+    line-height: 1.24;
+    letter-spacing: -.65px;
+  }
 
-label {
-  text-align: left;
-  color: #555;
-  margin-bottom: 5px;
-  font-size: 0.9em;
-}
+  .firu-login-page form {
+    display: grid;
+    gap: 14px;
+  }
 
-input {
-  margin-bottom: 15px;
-  padding: 10px;
-  border-radius: 10px;
-  border: 1px solid #ccc;
-  outline: none;
-  transition: border 0.2s ease;
-}
+  .firu-login-page form .MuiFormControl-root {
+    margin: 0;
+  }
 
-input:focus {
-  border-color: #5fc3e4;
-}
+  .firu-login-page form .MuiOutlinedInput-root {
+    min-height: 55px;
+    border-radius: 13px;
+    color: #182a38;
+    background: #fff;
+  }
 
-.login-btn {
-  background: #5fc3e4;
-  color: white;
-  border: none;
-  border-radius: 10px;
-  padding: 10px;
-  cursor: pointer;
-  font-weight: bold;
-  transition: background 0.3s ease;
-}
+  .firu-login-page .MuiInputAdornment-root,
+  .firu-login-page .MuiIconButton-root {
+    color: #4c6275;
+  }
 
-.login-btn:hover {
-  background: #4ab3d5;
-}
+  .firu-login-page .MuiOutlinedInput-input::placeholder {
+    color: #44596a;
+    opacity: 1;
+  }
 
-.signup {
-  margin-top: 15px;
-  color: #777;
-  font-size: 0.9em;
-}
+  .firu-login-page form .firu-login-submit {
+    height: 53px;
+    margin: 4px 0 0;
+    border-radius: 14px;
+    background: linear-gradient(160deg, #008b77, #00633e);
+    font-size: 16px;
+    font-weight: 700;
+  }
 
-.signup a {
-  color: #5fc3e4;
-  text-decoration: none;
-}
+  .firu-login-divider {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 21px 4px;
+    font-size: 14px;
+    color: #65727d;
+  }
 
-.signup a:hover {
-  text-decoration: underline;
+  .firu-login-divider::before,
+  .firu-login-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #e0e6e9;
+  }
+
+  .firu-login-register .MuiButton-root {
+    min-height: 52px;
+    border-radius: 13px;
+    background: #e8edf2;
+    color: #112535;
+    font-size: 16px;
+    font-weight: 650;
+    box-shadow: none;
+  }
+
+  .firu-login-register .MuiButton-root:hover {
+    background: #dce5eb;
+  }
+
+  .firu-login-landscape {
+    width: 100%;
+    display: block;
+    flex: 0 0 auto;
+    align-self: stretch;
+    margin-top: auto;
+    height: clamp(88px, 34vw, 180px);
+    object-fit: cover;
+    object-position: center bottom;
+    border-bottom: env(safe-area-inset-bottom, 0px) solid #afdf43;
+  }
 }

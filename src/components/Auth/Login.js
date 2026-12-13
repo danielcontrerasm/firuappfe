@@ -12,6 +12,7 @@ import {
   InputAdornment,
   IconButton,
   Alert,
+  useMediaQuery,
 } from "@mui/material";
 import GpsFixedIcon from "@mui/icons-material/GpsFixed";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
@@ -22,8 +23,10 @@ import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import FiruBrand from "../Dashboard/ui/FiruBrand.tsx";
 import { buildApiUrl } from "../../config/runtime";
+import "./Login.css";
 
 const Login = () => {
+  const isMobile = useMediaQuery("(max-width:899.95px)");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -51,7 +54,7 @@ const Login = () => {
 
   return (
     <Box
-      className="firu-auth-page"
+      className="firu-auth-page firu-login-page"
       sx={{
         minHeight: "100vh",
         display: "flex",
@@ -116,12 +119,12 @@ const Login = () => {
             backdropFilter: "blur(18px)",
           }}
         >
-          <Box sx={{ textAlign: "center", mb: 3 }}>
+          <Box className="firu-login-heading" sx={{ textAlign: "center", mb: 3 }}>
             <FiruBrand stacked />
-            <Typography variant="h4" sx={{ mt: 1, color: "#0f172a", fontWeight: 950 }}>
-              Bienvenido a FiruApp
+            <Typography component="h1" variant="h4" sx={{ mt: 1, color: "#0f172a", fontWeight: 950 }}>
+              {isMobile ? "Inicia sesión en tu cuenta" : "Bienvenido a FiruApp"}
             </Typography>
-            <Typography className="firu-login-subtitle" variant="body2" sx={{ mt: 0.75, color: "#64748b" }}>
+            <Typography className="firu-login-subtitle firu-desktop-only" variant="body2" sx={{ mt: 0.75, color: "#64748b" }}>
               Cuida a quienes más amas.
             </Typography>
           </Box>
@@ -145,7 +148,9 @@ const Login = () => {
           <form onSubmit={handleSubmit}>
             <TextField
               fullWidth
-              label="Correo electrónico"
+              label={isMobile ? undefined : "Correo electrónico"}
+              placeholder={isMobile ? "Correo electrónico" : undefined}
+              inputProps={{ "aria-label": "Correo electrónico", inputMode: "email", autoCapitalize: "none" }}
               autoComplete="username"
               required
               InputProps={{ startAdornment: <InputAdornment position="start"><MailOutlineIcon /></InputAdornment> }}
@@ -157,7 +162,9 @@ const Login = () => {
             />
             <TextField
               fullWidth
-              label="Contraseña"
+              label={isMobile ? undefined : "Contraseña"}
+              placeholder={isMobile ? "Contraseña" : undefined}
+              inputProps={{ "aria-label": "Contraseña" }}
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               required
@@ -192,15 +199,21 @@ const Login = () => {
             </Button>
           </form>
 
-          <Typography variant="body2" sx={{ mt: 2, color: "#64748b", textAlign: "center" }}>
+          <Typography className="firu-desktop-only" variant="body2" sx={{ mt: 2, color: "#64748b", textAlign: "center" }}>
             ¿Aún no tienes cuenta?{" "}
             <a href="/register" style={{ color: "#0e7490", fontWeight: 900, textDecoration: "none" }}>
               Regístrate
             </a>
           </Typography>
-          <div className="firu-auth-footer firu-mobile-only"><ShieldOutlinedIcon />Protegemos lo que más amas</div>
+          {isMobile && (
+            <div className="firu-login-register">
+              <div className="firu-login-divider" aria-hidden="true">o</div>
+              <Button variant="contained" fullWidth href="/register">Crear una cuenta</Button>
+            </div>
+          )}
         </Paper>
       </Box>
+      {isMobile && <img className="firu-login-landscape" src="/login-park.jpg" width="1080" height="360" alt="" />}
     </Box>
   );
 };

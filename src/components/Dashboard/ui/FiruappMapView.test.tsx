@@ -159,9 +159,9 @@ describe("GPS connectivity on the map", () => {
     expect(map.flyTo).toHaveBeenLastCalledWith(position, 19, expect.anything());
   });
 
-  test("opens a single-pet map from the list while the dashboard keeps receiving all positions", async () => {
+  test("opens a single-pet map from the overview while the dashboard keeps receiving all positions", async () => {
     const onLocationsChange = jest.fn();
-    (useMap as jest.Mock).mockReturnValue({ flyTo: jest.fn(), getZoom: () => 14 });
+    (useMap as jest.Mock).mockReturnValue({ fitBounds: jest.fn(), flyTo: jest.fn(), getZoom: () => 14 });
     const route = [{ ...reports[1], latitude: 10.62 }, reports[1]];
     (axios.get as jest.Mock).mockImplementation((url: string) => {
       if (url.endsWith("/locations")) return Promise.resolve({ data: reports });
@@ -171,11 +171,12 @@ describe("GPS connectivity on the map", () => {
 
     const withoutLocation = { id: "db-77", apiId: "77", name: "Maya", status: "active" as const };
     const props = { pets: [...pets, withoutLocation], onLocationsChange };
-    const { rerender } = render(<FiruappMapView {...props} listOnly />);
+    const { rerender } = render(<FiruappMapView {...props} compactControls />);
     await act(() => Promise.resolve());
     expect(onLocationsChange.mock.calls.at(-1)[0]).toHaveLength(2);
-    expect(screen.queryByTestId("map-marker")).not.toBeInTheDocument();
-    expect(axios.get).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("map-marker")).toHaveLength(2);
+    expect(within(screen.getByRole("group", { name: "Controles del mapa" })).getAllByRole("button")).toHaveLength(3);
+    (axios.get as jest.Mock).mockClear();
 
     rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />);
     const trail = await screen.findByTestId("map-route");
