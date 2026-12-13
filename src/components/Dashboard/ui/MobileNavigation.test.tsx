@@ -37,3 +37,11 @@ test.each([
   fireEvent.click(screen.getByRole("link", { name: "Volver al mapa" }));
   expect(screen.getByLabelText("Página actual")).toHaveTextContent(mapHref);
 });
+
+test("keeps the selected pet when global navigation reads it from the URL", () => {
+  render(<MemoryRouter initialEntries={["/owner-dashboard?pet=db-8"]}><MobileNavigation /></MemoryRouter>);
+
+  expect(screen.getByRole("link", { name: "Mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=db-8");
+  expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", "/routes/recent?petId=db-8");
+  expect(screen.getByRole("link", { name: "Zonas" })).toHaveAttribute("href", "/geofence?petId=db-8");
+});

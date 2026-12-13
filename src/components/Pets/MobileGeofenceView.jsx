@@ -7,7 +7,6 @@ import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import ParkOutlinedIcon from "@mui/icons-material/ParkOutlined";
 import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined";
-import MobileNavigation from "../Dashboard/ui/MobileNavigation.tsx";
 import MobileSectionHeader from "../Dashboard/ui/MobileSectionHeader.tsx";
 import { petMapHref } from "./petTrackingLinks.ts";
 import "./mobileGeofence.css";
@@ -143,7 +142,6 @@ export default function MobileGeofenceView({
           </>
         )}
       </section>
-      <MobileNavigation petId={petId} />
     </main>
   );
 }

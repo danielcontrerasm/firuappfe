@@ -1,6 +1,6 @@
 .firu-mobile-alerts {
   min-height: 100dvh;
-  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--firu-nav-height) + 18px);
   color: #092441;
   background: radial-gradient(ellipse 75% 240px at 98% 0%, #e3f7f4, transparent),
     linear-gradient(160deg, #f0faf9, #f6f9fa 56%, #f3f8f9);

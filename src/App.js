@@ -18,6 +18,7 @@ import DogWalksPage from "./components/Walks/DogWalksPage.tsx";
 import WalkerDashboard from "./components/Dashboard/WalkerDashboard.tsx";
 import { isCurrentUserAdmin } from "./services/auth.ts";
 import { PlanProvider, usePlan } from "./context/PlanContext.tsx";
+import MobileNavigation from "./components/Dashboard/ui/MobileNavigation.tsx";
 
 const AdminOnlyRoute = ({ children }) => {
   const { isAdmin, loading } = usePlan();
@@ -37,40 +38,49 @@ function RecentRouteRedirect() {
   return <Navigate to={{ pathname: "/routes/recent", search }} replace />;
 }
 
+function AppNavigation() {
+  const { pathname } = useLocation();
+  if (["/", "/login", "/register"].includes(pathname)) return null;
+  return <MobileNavigation />;
+}
+
 function App() {
   console.log("App loaded ✅");
   return (
     <PlanProvider>
-      <Routes>
-      {/* Default routes */}
-      <Route path="/" element={<WelcomeScreen />} />
+      <>
+        <Routes>
+          {/* Default routes */}
+          <Route path="/" element={<WelcomeScreen />} />
 
-      {/* Public routes */}
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
+          {/* Public routes */}
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
 
-      <Route path="/owner-dashboard" element={<FiruappDashboard />} />
-      <Route path="/walker-dashboard" element={<WalkerDashboard />} />
+          <Route path="/owner-dashboard" element={<FiruappDashboard />} />
+          <Route path="/walker-dashboard" element={<WalkerDashboard />} />
 
-      {/* Protected routes with sidebar layout */}
-      <Route element={<DashboardLayout />}>
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/more" element={<Navigate to="/profile" replace />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/walks" element={<DogWalksPage />} />
-        <Route path="/geofence" element={<CustomGeofence />} />
-        <Route path="/route" element={<RecentRouteRedirect />} />
-        <Route path="/routes/recent" element={<MultiPetRouteView />} />
-        <Route path="/users" element={<AdminOnlyRoute><UsersListPage /></AdminOnlyRoute>} />
-        <Route path="/pets" element={<PetsListPage />} />
-        <Route path="/sensors" element={<AdminOnlyRoute><SensorsListPage /></AdminOnlyRoute>} />
-        <Route path="/volunteers" element={<VolunteerGroupsPage />} />
-        <Route path="/lost-pets" element={<LostPetsWallPage />} />
-      </Route>
+          {/* Protected routes with sidebar layout */}
+          <Route element={<DashboardLayout />}>
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/more" element={<Navigate to="/profile" replace />} />
+            <Route path="/alerts" element={<AlertsPage />} />
+            <Route path="/walks" element={<DogWalksPage />} />
+            <Route path="/geofence" element={<CustomGeofence />} />
+            <Route path="/route" element={<RecentRouteRedirect />} />
+            <Route path="/routes/recent" element={<MultiPetRouteView />} />
+            <Route path="/users" element={<AdminOnlyRoute><UsersListPage /></AdminOnlyRoute>} />
+            <Route path="/pets" element={<PetsListPage />} />
+            <Route path="/sensors" element={<AdminOnlyRoute><SensorsListPage /></AdminOnlyRoute>} />
+            <Route path="/volunteers" element={<VolunteerGroupsPage />} />
+            <Route path="/lost-pets" element={<LostPetsWallPage />} />
+          </Route>
 
-      {/* Catch-all */}
-      <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+          {/* Catch-all */}
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+        <AppNavigation />
+      </>
     </PlanProvider>
   );
 }

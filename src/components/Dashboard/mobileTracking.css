@@ -142,3 +142,6 @@
   .firu-pet-picker { padding: 3px 8px; }
   .firu-location-sheet { max-height: 45dvh; }
 }
+@media (max-width: 899.95px) {
+  .firu-tracker { height: calc(100vh - var(--firu-nav-height)); height: calc(100dvh - var(--firu-nav-height)); }
+}

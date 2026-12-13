@@ -11,8 +11,9 @@ import type { Pet } from "./FiruappStyles.ts";
 import { petMapHref, petSectionHref } from "../../Pets/petTrackingLinks.ts";
 
 export default function MobileNavigation({ trackingPet, petId }: { trackingPet?: Pet; petId?: string | null }) {
-  const { pathname } = useLocation();
-  const selectedId = petId || trackingPet?.apiId || trackingPet?.id;
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+  const selectedId = petId || trackingPet?.apiId || trackingPet?.id || params.get("petId") || params.get("pet");
   const showHistory = Boolean(selectedId && selectedId !== "all") || pathname === "/routes/recent";
   const tabs = [
     { to: "/owner-dashboard", label: "Mapa", Icon: trackingPet ? PlaceIcon : PlaceOutlinedIcon },

@@ -100,3 +100,6 @@
   .firu-route-sheet { max-height: 46dvh; padding-bottom: 10px; }
   .firu-route-pickers { padding-top: 4px; }
 }
+@media (max-width: 899.95px) {
+  .firu-route-screen { height: calc(100vh - var(--firu-nav-height)); height: calc(100dvh - var(--firu-nav-height)); }
+}

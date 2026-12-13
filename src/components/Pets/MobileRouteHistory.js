@@ -9,7 +9,6 @@ import RouteOutlinedIcon from "@mui/icons-material/RouteOutlined";
 import PetsOutlinedIcon from "@mui/icons-material/PetsOutlined";
 import MobileSectionHeader from "../Dashboard/ui/MobileSectionHeader.tsx";
 import { isDemoGeofenceEnabled } from "../Dashboard/ui/dashboardDemoData.ts";
-import MobileNavigation from "../Dashboard/ui/MobileNavigation.tsx";
 import { isGpsOnline, useGpsStatusTime } from "../Dashboard/ui/petConnectivity.ts";
 import { usePetReports } from "../../services/usePetReports.ts";
 import { MobilePetPhoto } from "./MobilePetRow.tsx";
@@ -90,7 +89,6 @@ export default function MobileRouteHistory({
         <div><LocationOnRoundedIcon /><span><strong>{loadingRoute ? "…" : coords.length}</strong>posiciones</span></div>
       </div>
       </>}
-      <MobileNavigation petId={pet?.id} />
       <Dialog open={optionsOpen} onClose={() => setOptionsOpen(false)} fullWidth maxWidth="xs" aria-labelledby="trail-options-title">
         <DialogTitle id="trail-options-title" className="firu-trail-dialog-title">
           Opciones de historial <IconButton aria-label="Cerrar opciones" onClick={() => setOptionsOpen(false)}><CloseRoundedIcon /></IconButton>

@@ -12,7 +12,6 @@ import AssessmentIcon from "@mui/icons-material/Assessment";
 import GroupIcon from "@mui/icons-material/Group";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import ContentPasteSearchIcon from "@mui/icons-material/ContentPasteSearch";
-import MobileNavigation from "./MobileNavigation.tsx";
 import FiruBrand from "./FiruBrand.tsx";
 import { firuColors } from "./FiruappStyles.ts";
 import { isCurrentUserAdmin } from "../../../services/auth.ts";
@@ -158,8 +157,6 @@ const FiruappSidebar: React.FC<SidebarProps & { copy?: DashboardCopy; language?:
 
   return (
     <>
-      <MobileNavigation />
-
       <Box component="aside" sx={{ display: { xs: "none", md: "block" }, flexShrink: 0 }}>
         {navContent}
       </Box>
