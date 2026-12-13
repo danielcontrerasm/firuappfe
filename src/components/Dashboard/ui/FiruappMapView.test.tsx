@@ -308,6 +308,13 @@ describe("GPS connectivity on the map", () => {
     expect(within(markerFor("Rocky")).getByText("Lost · Online")).toBeInTheDocument();
   });
 
+  test("a shared pet that can be selected for a walk does not preload zones without an authorized location", async () => {
+    const shared = { ...pets[0], id: "db-8", apiId: "8", name: "Nube", canManage: false };
+    render(<FiruappMapView pets={[...pets, shared]} />);
+    await screen.findByText("1 pets online");
+    expect((axios.get as jest.Mock).mock.calls.some(([url]) => url.endsWith("/geofences/8"))).toBe(false);
+  });
+
   test("demo mode adds markers, safe zones, and detail data without removing real locations", async () => {
     const onLocationsChange = jest.fn();
     const { rerender } = render(<FiruappMapView pets={pets} onLocationsChange={onLocationsChange} />);

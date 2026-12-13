@@ -1,0 +1,11 @@
+.firu-pet-walk { display: grid; gap: 5px; min-width: 0; }
+.firu-walk-note { margin: 0; color: #405666; font-size: .85rem; line-height: 1.35; }
+button.firu-walk-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 7px 14px; border: 1px solid #9bcfc7; border-radius: 13px;
+  background: #eff9f6; color: #05685c; font: inherit; font-weight: 700; cursor: pointer;
+}
+button.firu-walk-action:hover { background: #e1f2ed; }
+button.firu-walk-action:focus-visible { outline: 2px solid #05685c; outline-offset: 2px; }
+button.firu-walk-action:disabled { opacity: .7; cursor: wait; }
+.firu-walk-action svg { width: 21px; height: 21px; }

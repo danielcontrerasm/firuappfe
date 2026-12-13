@@ -20,6 +20,7 @@ import type { DashboardPetLocation } from "./FiruappDashboard.tsx";
 import MobilePetRow, { MobilePetPhoto } from "../Pets/MobilePetRow.tsx";
 import { PetStatusBadge, PetBattery, formatReportAge } from "../Pets/mobilePetTelemetry.tsx";
 import { petSectionHref } from "../Pets/petTrackingLinks.ts";
+import PetWalkAction from "../Walks/PetWalkAction.tsx";
 import "./mobileTracking.css";
 
 type PetFilters = { city: string; neighborhood: string; ownerName: string; petName: string };
@@ -78,6 +79,9 @@ function PetLocationSheet({ pet, location, trailVisible, onToggleTrail }: {
       </div>
       {shareFeedback === "copied" && <p className="firu-share-message" role="status">Enlace copiado</p>}
       {shareFeedback === "manual" && <input className="firu-share-url" aria-label="Enlace de ubicación para copiar" readOnly value={mapLink} onFocus={e => e.target.select()} autoFocus />}
+      {pet.apiId && <div className="firu-sheet-walk-action">
+        <PetWalkAction petId={pet.apiId} petName={pet.name} />
+      </div>}
       <nav className="firu-location-tools" aria-label={`Seguimiento de ${pet.name}`}>
         <button type="button" onClick={onToggleTrail} aria-pressed={trailVisible}><RouteOutlinedIcon />Recorrido</button>
         <Link to={petSectionHref("/routes/recent", petId)}><HistoryRoundedIcon />Historial</Link>

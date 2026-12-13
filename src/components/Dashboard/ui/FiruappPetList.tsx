@@ -71,7 +71,7 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
   const [menuAnchor, setMenuAnchor] = useState<{ mouseX: number; mouseY: number } | null>(null);
   const [menuPet, setMenuPet] = useState<Pet | null>(null);
   const navigate = useNavigate();
-  const isDemoPet = menuPet?.id.startsWith("mock-");
+  const managementDisabled = menuPet?.id.startsWith("mock-") || menuPet?.canManage === false;
 
   const handleRightClick = (event: React.MouseEvent<HTMLDivElement, MouseEvent>, pet: Pet) => {
     event.preventDefault();
@@ -85,7 +85,7 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
   };
 
   const updatePetStatus = async (status: Pet["status"]) => {
-    if (!menuPet) return;
+    if (!menuPet || managementDisabled) return;
 
     const petId = menuPet.apiId || menuPet.id;
     const endpoint =
@@ -357,7 +357,7 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
           },
         }}
       >
-        <MenuItem onClick={handleCreateGeofence} disabled={isDemoPet}>
+        <MenuItem onClick={handleCreateGeofence} disabled={managementDisabled}>
           <ListItemIcon><AddLocationAltIcon fontSize="small" /></ListItemIcon>
           {copy.createGeofence}
         </MenuItem>
@@ -365,15 +365,15 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
           <ListItemIcon><AssessmentIcon fontSize="small" /></ListItemIcon>
           {copy.report}
         </MenuItem>
-        <MenuItem onClick={handleCreateSearchGroup} disabled={isDemoPet}>
+        <MenuItem onClick={handleCreateSearchGroup} disabled={managementDisabled}>
           <ListItemIcon><GroupsIcon fontSize="small" /></ListItemIcon>
           {copy.searchGroup}
         </MenuItem>
-        <MenuItem onClick={() => updatePetStatus("lost")} disabled={isDemoPet}>
+        <MenuItem onClick={() => updatePetStatus("lost")} disabled={managementDisabled}>
           <ListItemIcon><ReportProblemIcon fontSize="small" color="warning" /></ListItemIcon>
           {copy.markLost}
         </MenuItem>
-        <MenuItem onClick={() => updatePetStatus("active")} disabled={isDemoPet}>
+        <MenuItem onClick={() => updatePetStatus("active")} disabled={managementDisabled}>
           <ListItemIcon><CheckCircleIcon fontSize="small" color="success" /></ListItemIcon>
           {copy.markFound}
         </MenuItem>

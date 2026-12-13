@@ -4,6 +4,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
 import FiruappMapView from "./ui/FiruappMapView.tsx";
+import PetWalkAction from "../Walks/PetWalkAction.tsx";
 import FiruappPetsList from "./ui/FiruappPetList.tsx";
 import DashboardControls from "./ui/DashboardControls.tsx";
 import FiruappMainHeader from "./ui/FiruappMainHeader.tsx";
@@ -163,9 +164,10 @@ const normalizePetCity = (dto: any) => {
   return city;
 };
 
-const mapPetDtoToDashboardPet = (dto: any): Pet => ({
+const mapPetDtoToDashboardPet = (dto: any, canManage: boolean): Pet => ({
   id: `db-${dto.id}`,
   apiId: String(dto.id),
+  canManage,
   name: dto.name || "Unnamed pet",
   status: String(dto.status || "active").toLowerCase() === "lost" ? "lost" : "active",
   ownerName: dto.ownerName || dto.owner?.name || "",
@@ -576,22 +578,31 @@ const FiruappDashboard: React.FC = () => {
       count: Array.isArray(petDtos) ? petDtos.length : 0,
       responseKeys: response?.data && typeof response.data === "object" ? Object.keys(response.data) : [],
     });
-    return (Array.isArray(petDtos) ? petDtos : [])
-      .filter((petDto: any) => serverIsAdmin || isOwnedByCurrentUser(petDto))
-      .map(mapPetDtoToDashboardPet);
+    // Authenticated lists include pets shared for the current time window.
+    return petDtos.flatMap((dto: any) => {
+      if (dto?.id == null) return [];
+      const canManage = serverIsAdmin || isOwnedByCurrentUser(dto);
+      return token || canManage ? [mapPetDtoToDashboardPet(dto, canManage)] : [];
+    });
   }, [serverIsAdmin]);
 
   useEffect(() => {
     let cancelled = false;
+    let refreshTimer: number;
 
     const load = async () => {
       try {
         const loadedPets = await fetchDatabasePets();
         if (!cancelled) {
-          setDatabasePets((currentPets) => loadedPets.length ? loadedPets : currentPets);
+          setDatabasePets(current => loadedPets.length ? loadedPets : current.filter(pet => pet.canManage !== false));
         }
       } catch (error) {
         console.error("Error loading dashboard pets from database:", error);
+        if (!cancelled) setDatabasePets(current => current.filter(pet => pet.canManage !== false));
+      } finally {
+        if (!cancelled && localStorage.getItem("token")) {
+          refreshTimer = window.setTimeout(load, 30000);
+        }
       }
     };
 
@@ -599,6 +610,7 @@ const FiruappDashboard: React.FC = () => {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(refreshTimer);
     };
   }, [fetchDatabasePets]);
 
@@ -1215,6 +1227,9 @@ const FiruappDashboard: React.FC = () => {
                   >
                     {copy.find} {selectedPet.name}
                   </Button>
+                  {selectedPet.apiId && <Box sx={{ "&:not(:empty)": { display: "grid", mt: 1.1 } }}>
+                    <PetWalkAction key={selectedPet.apiId} petId={selectedPet.apiId} petName={selectedPet.name} />
+                  </Box>}
                   <Button
                     fullWidth
                     variant="outlined"

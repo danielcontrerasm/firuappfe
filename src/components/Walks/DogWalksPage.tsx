@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   Alert,
@@ -37,6 +37,7 @@ import { buildApiUrl } from "../../config/runtime";
 import { isCurrentUserAdmin } from "../../services/auth.ts";
 import { usePlan } from "../../context/PlanContext.tsx";
 import PageHeader from "../Dashboard/ui/PageHeader.tsx";
+import PetWalkAction from "./PetWalkAction.tsx";
 
 type UserRole = "USER" | "ADMIN" | "WALKER" | string;
 
@@ -361,9 +362,11 @@ const DogWalkCard: React.FC<{ walk: DogWalk; onOpen: (id: number) => void }> = (
       <Chip size="small" color={statusColor(walk.status)} label={walk.status} />
     </Stack>
     <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-      Inicio: {dateTime(walk.startedAt)} · Tarifa: {money(walk.agreedPrice)}
+      Inicio: {dateTime(walk.startedAt)}{walk.completedAt && ` · Fin: ${dateTime(walk.completedAt)}`}{walk.agreedPrice != null && ` · Tarifa: ${money(walk.agreedPrice)}`}
     </Typography>
-    <Button size="small" startIcon={<LocationOnOutlinedIcon />} onClick={() => onOpen(walk.id)} sx={{ mt: 1 }}>Ver mapa</Button>
+    {(walk.walkerProfileId != null || walk.walkRequestId != null || walk.lastPosition) && (
+      <Button size="small" startIcon={<LocationOnOutlinedIcon />} onClick={() => onOpen(walk.id)} sx={{ mt: 1 }}>Ver mapa</Button>
+    )}
   </Paper>
 );
 
@@ -371,8 +374,12 @@ const DogWalksPage: React.FC = () => {
   const [me, setMe] = useState<CurrentUser | null>(null);
   const [walkers, setWalkers] = useState<Walker[]>([]);
   const [pets, setPets] = useState<PetOption[]>([]);
+  const [directPetId, setDirectPetId] = useState("");
+  const [petListLoading, setPetListLoading] = useState(true);
+  const [petListError, setPetListError] = useState(false);
   const [requests, setRequests] = useState<WalkRequest[]>([]);
   const [dogWalks, setDogWalks] = useState<DogWalk[]>([]);
+  const walkListRequest = useRef(0);
   const [myWalkerProfile, setMyWalkerProfile] = useState<Walker | null>(null);
   const [adminWalkers, setAdminWalkers] = useState<Walker[]>([]);
   const [loading, setLoading] = useState(true);
@@ -400,6 +407,31 @@ const DogWalksPage: React.FC = () => {
   const isAdmin = me?.role === "ADMIN" || isCurrentUserAdmin();
   const hasToken = typeof window !== "undefined" && Boolean(window.localStorage.getItem("token"));
   const { canUseCaregiverAccess, plan } = usePlan();
+  const directPet = pets.find(pet => String(pet.id) === directPetId) ?? pets[0];
+
+  const loadPets = useCallback(async () => {
+    if (!hasToken) return;
+    setPetListLoading(true);
+    setPetListError(false);
+    try {
+      const data = await api("GET", "/api/pets");
+      setPets(extractCollection(data).map(mapPet));
+    } catch {
+      setPetListError(true);
+    } finally {
+      setPetListLoading(false);
+    }
+  }, [hasToken]);
+
+  const refreshWalks = useCallback(async () => {
+    const request = ++walkListRequest.current;
+    try {
+      const data = await api("GET", "/api/dog-walks?page=0&size=100");
+      if (request === walkListRequest.current) setDogWalks(extractCollection(data));
+    } catch (refreshError) {
+      if (request === walkListRequest.current) setError(errorMessage(refreshError));
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -418,20 +450,13 @@ const DogWalksPage: React.FC = () => {
 
       const current = await api<CurrentUser>("GET", "/api/me");
       setMe(current);
-      const [requestData, dogWalkData] = await Promise.all([
+      const [requestData] = await Promise.all([
         api<any>("GET", "/api/walk-requests?page=0&size=100"),
-        api<any>("GET", "/api/dog-walks?page=0&size=100"),
+        refreshWalks(),
       ]);
       setRequests(extractCollection(requestData));
-      setDogWalks(extractCollection(dogWalkData));
 
       if (current.role !== "WALKER") {
-        try {
-          const petData = await api<any>("GET", "/api/pets");
-          setPets(extractCollection(petData).map(mapPet));
-        } catch {
-          setPets([]);
-        }
         setMyWalkerProfile(null);
       } else {
         try {
@@ -455,7 +480,11 @@ const DogWalksPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [hasToken]);
+  }, [hasToken, refreshWalks]);
+
+  useEffect(() => {
+    void loadPets();
+  }, [loadPets]);
 
   useEffect(() => {
     void loadData();
@@ -834,34 +863,39 @@ const DogWalksPage: React.FC = () => {
   };
 
   const requestPanelTitle = isWalker ? "Solicitudes recibidas" : "Mis solicitudes de paseo";
-  const visibleWalks = useMemo(() => dogWalks, [dogWalks]);
+  const showMarketplace = !me || isWalker || isAdmin || canUseCaregiverAccess;
+  const visibleWalks = useMemo(() => showMarketplace ? dogWalks : dogWalks.filter(walk => walk.walkRequestId == null && walk.walkerProfileId == null), [dogWalks, showMarketplace]);
   const selectedWalkIsPaused = Boolean(selectedWalk && (selectedWalk.status === "PAUSED" || locallyPausedWalkIds[String(selectedWalk.id)]));
-
-  if (!loading && Boolean(me) && !isWalker && !isAdmin && !canUseCaregiverAccess) {
-    return (
-      <Box sx={{ pb: 4 }}>
-        <PageHeader title="Dog walks" />
-        <Alert severity="info" sx={{ mt: 2 }}>
-          El acceso temporal para cuidador o paseador está disponible desde el plan Family. Tu plan actual es {plan}.
-        </Alert>
-      </Box>
-    );
-  }
 
   return (
     <Box sx={{ pb: 4 }}>
       <PageHeader
-        title="Dog walks"
+        title="Paseos"
         action={
           <Stack direction="row" spacing={1} alignItems="center">
             {!me && <Chip size="small" label="Marketplace público" color="info" />}
-            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => void loadData()} disabled={loading}>Actualizar</Button>
+            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => { void loadData(); void loadPets(); }} disabled={loading}>Actualizar</Button>
           </Stack>
         }
       />
 
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
 
+      {hasToken && <Paper component="section" aria-labelledby="direct-walk-title" elevation={0}
+        sx={{ p: { xs: 2, md: 2.5 }, mb: 2, borderRadius: 3, border: "1px solid #dbe7f3" }}>
+        <Typography id="direct-walk-title" variant="h6" fontWeight={900} sx={{ mb: 1.5 }}>Pasear con una mascota</Typography>
+        {petListError ? <Alert severity="error">No se pudieron cargar tus mascotas.</Alert>
+          : petListLoading ? <CircularProgress size={22} aria-label="Cargando mascotas" />
+          : directPet ? <Stack gap={1.5} direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }}>
+            <TextField select size="small" label="Mascota del paseo" sx={{ minWidth: 180 }} value={String(directPet.id)}
+              onChange={event => setDirectPetId(event.target.value)}>
+              {pets.map(pet => <MenuItem key={pet.id} value={String(pet.id)}>{pet.name}</MenuItem>)}
+            </TextField>
+            <PetWalkAction key={directPet.id} petId={String(directPet.id)} petName={directPet.name} showUnavailable onWalkChange={refreshWalks} />
+          </Stack> : <Typography color="text.secondary">No tienes mascotas disponibles para pasear.</Typography>}
+      </Paper>}
+
+      {showMarketplace ? <>
       <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3, background: "linear-gradient(135deg, #062346 0%, #087e72 100%)", color: "white" }}>
         <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between" alignItems={{ xs: "flex-start", md: "center" }}>
           <Box>
@@ -901,16 +935,20 @@ const DogWalksPage: React.FC = () => {
         </Paper>
       </Box>
 
+      </> : <Alert severity="info" sx={{ mb: 2 }}>
+        Puedes invitar cuidadores temporales para tus mascotas desde el plan Family. Tu plan actual es {plan}.
+      </Alert>}
+
       {me && (
         <>
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" }, gap: 2, mb: 2 }}>
-            <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, border: "1px solid #dbe7f3" }}>
+            {showMarketplace && <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, border: "1px solid #dbe7f3" }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
                 <Box><Typography variant="h6" fontWeight={950}>{requestPanelTitle}</Typography><Typography variant="body2" color="text.secondary">Abre una solicitud para negociar, aceptar y conversar.</Typography></Box>
                 <Chip size="small" label={me.role} color={isWalker ? "secondary" : "primary"} />
               </Stack>
               {requests.length === 0 ? <Typography color="text.secondary">No hay solicitudes todavía.</Typography> : <Stack spacing={1}>{requests.map((request) => <RequestCard key={request.id} request={request} isWalker={Boolean(isWalker)} onOpen={openRequest} />)}</Stack>}
-            </Paper>
+            </Paper>}
 
             <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, border: "1px solid #dbe7f3" }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
@@ -1009,7 +1047,7 @@ const DogWalksPage: React.FC = () => {
         <DialogTitle>{selectedWalk ? `Mapa del paseo #${selectedWalk.id}` : "Mapa del paseo"}</DialogTitle>
         <DialogContent dividers>
           {selectedWalk && <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Chip color={statusColor(selectedWalkIsPaused ? "PAUSED" : selectedWalk.status)} label={selectedWalkIsPaused ? "PAUSED" : selectedWalk.status} /><Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center" }}>{selectedWalk.petName || "Sin mascota"} · {selectedWalk.walkerName || "Paseador"} · {selectedWalk.ownerName || "Dueño"}</Typography></Stack>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Chip color={statusColor(selectedWalkIsPaused ? "PAUSED" : selectedWalk.status)} label={selectedWalkIsPaused ? "PAUSED" : selectedWalk.status} /><Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center" }}>{[selectedWalk.petName, selectedWalk.walkerName, selectedWalk.ownerName !== selectedWalk.walkerName && selectedWalk.ownerName].filter(Boolean).join(" · ")}</Typography></Stack>
             <Typography variant="body2" color="text.secondary">Inicio: {dateTime(selectedWalk.startedAt)} · Última posición: {selectedWalk.lastPosition ? `${selectedWalk.lastPosition.latitude.toFixed(5)}, ${selectedWalk.lastPosition.longitude.toFixed(5)}` : "Sin posiciones aún"}</Typography>
             <WalkMap positions={walkPositions} />
             {walkStops.length > 0 && <Box sx={{ display: "grid", gap: 0.75 }}>
@@ -1022,7 +1060,7 @@ const DogWalksPage: React.FC = () => {
           </Stack>}
         </DialogContent>
         <DialogActions>
-          {selectedWalk && isWalker && selectedWalk.walkerProfileId === me?.walkerProfileId && ["IN_PROGRESS", "PAUSED"].includes(selectedWalk.status) && <>
+          {selectedWalk && isWalker && selectedWalk.walkerProfileId != null && selectedWalk.walkerProfileId === me?.walkerProfileId && ["IN_PROGRESS", "PAUSED"].includes(selectedWalk.status) && <>
             <Button startIcon={<MyLocationIcon />} onClick={sendPosition} disabled={busy || selectedWalkIsPaused}>Enviar mi posición</Button>
             <Button startIcon={selectedWalkIsPaused ? <StartIcon /> : <PauseCircleOutlineIcon />} onClick={() => void toggleWalkPause()} disabled={busy}>{selectedWalkIsPaused ? "Reanudar" : "Hacer una pausa"}</Button>
             <Button startIcon={<StopCircleOutlinedIcon />} onClick={() => setStopDialogOpen(true)} disabled={busy}>Registrar parada</Button>

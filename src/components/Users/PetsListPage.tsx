@@ -82,7 +82,6 @@ const temporaryAccessPermissionLabels: Array<{ value: TemporaryAccessPermission;
   { value: "LIVE_LOCATION", label: "Ubicación en vivo", description: "Posición actual y estado de conexión." },
   { value: "ALERTS", label: "Alertas y batería", description: "Alertas de seguridad y batería." },
   { value: "HISTORY", label: "Historial y recorridos", description: "Recorridos disponibles para esta mascota." },
-  { value: "GEOFENCES", label: "Geocercas", description: "Estado de las zonas seguras de esta mascota." },
 ];
 
 const weekdays = [
@@ -118,7 +117,6 @@ const createTemporaryAccessForm = (): TemporaryAccessForm => {
       LIVE_LOCATION: true,
       ALERTS: true,
       HISTORY: true,
-      GEOFENCES: true,
     },
   };
 };
@@ -127,10 +125,10 @@ const mapTemporaryAccess = (access: any, fallbackId?: string | number): Temporar
   id: access?.id ?? access?.accessId ?? fallbackId ?? `temporary-${Date.now()}`,
   name: access?.name ?? access?.userName ?? access?.inviteeName ?? "Usuario invitado",
   email: access?.email ?? access?.userEmail ?? "",
-  role: access?.role ?? "WALKER",
+  role: access?.role,
   status: access?.status ?? "ACTIVE",
   startsAt: access?.startsAt ?? access?.validFrom ?? access?.startAt,
-  endsAt: access?.endsAt ?? access?.validUntil ?? access?.endAt,
+  endsAt: access?.expiresAt ?? access?.endsAt ?? access?.validUntil ?? access?.endAt,
   permissions: access?.permissions ?? [],
   recurrence: access?.recurrence ?? null,
 });
@@ -555,6 +553,10 @@ const PetsListPage: React.FC = () => {
       setTemporaryAccessFeedback({ severity: "error", message: "Ingresa el nombre y correo del cuidador o paseador." });
       return;
     }
+    if (!Object.values(temporaryAccessForm.permissions).some(Boolean)) {
+      setTemporaryAccessFeedback({ severity: "error", message: "Selecciona al menos un permiso para esta mascota." });
+      return;
+    }
 
     const startsAt = new Date(temporaryAccessForm.startsAt);
     const endsAt = new Date(temporaryAccessForm.endsAt);
@@ -959,6 +961,9 @@ const PetsListPage: React.FC = () => {
             <Typography variant="subtitle2" sx={{ color: "#0f172a", fontWeight: 900, mb: 0.5 }}>
               Permisos para esta mascota
             </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Al aceptar la invitación, esta persona podrá comenzar paseos durante el horario autorizado.
+            </Typography>
             <FormGroup>
               {temporaryAccessPermissionLabels.map((permission) => (
                 <FormControlLabel
@@ -1001,7 +1006,7 @@ const PetsListPage: React.FC = () => {
                     <Box sx={{ minWidth: 0 }}>
                       <Typography variant="body2" sx={{ fontWeight: 800 }}>{access.name || access.email}</Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {access.email} · {access.role === "CAREGIVER" ? "Cuidador" : "Paseador"}
+                        {access.email}{access.role === "CAREGIVER" ? " · Cuidador" : access.role === "WALKER" ? " · Paseador" : ""}
                       </Typography>
                       <Typography variant="caption" display="block" color="text.secondary">
                         {formatTemporaryAccessDate(access.startsAt)} → {formatTemporaryAccessDate(access.endsAt)}

@@ -2,7 +2,7 @@ import axios from "axios";
 import { buildApiUrl } from "../config/runtime";
 
 export type TemporaryAccessRole = "CAREGIVER" | "WALKER";
-export type TemporaryAccessPermission = "LIVE_LOCATION" | "ALERTS" | "HISTORY" | "GEOFENCES";
+export type TemporaryAccessPermission = "LIVE_LOCATION" | "ALERTS" | "HISTORY";
 
 export type TemporaryAccessRecurrence = {
   daysOfWeek: number[];
@@ -57,7 +57,19 @@ export async function inviteTemporaryAccess(
   petId: string | number,
   request: TemporaryAccessRequest
 ): Promise<TemporaryAccessDto> {
-  const response = await axios.post(buildApiUrl(endpoint(petId)), request, authConfig());
+  const days = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+  const schedule = request.recurrence;
+  const response = await axios.post(buildApiUrl(endpoint(petId)), {
+    ...request,
+    expiresAt: request.endsAt,
+    recurring: Boolean(schedule),
+    recurringDays: schedule?.daysOfWeek.map(day => days[day - 1]) ?? [],
+    recurringStartTime: schedule?.startTime,
+    recurringEndTime: schedule?.endTime,
+    canViewLocation: request.permissions.includes("LIVE_LOCATION"),
+    canViewAlerts: request.permissions.includes("ALERTS"),
+    canViewHistory: request.permissions.includes("HISTORY"),
+  }, authConfig());
   return response.data;
 }
 

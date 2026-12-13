@@ -614,7 +614,9 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   useEffect(() => {
     let cancelled = false;
     const fetchPetGeofences = async () => {
+      const petsInLocationFeed = new Set(petLocations.map(location => String(location.petId)));
       const petsForGeofences = mapPets
+        .filter(pet => pet.canManage !== false || petsInLocationFeed.has(pet.apiId || pet.id))
         .map((pet) => ({
           id: pet.apiId || pet.id,
           name: pet.name,
@@ -644,7 +646,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
 
     fetchPetGeofences();
     return () => { cancelled = true; };
-  }, [mapPets]);
+  }, [mapPets, petLocations]);
 
   const displayMarkers = useMemo(() => {
     const locations = petDataMode === "mock" ? mockPetLocations

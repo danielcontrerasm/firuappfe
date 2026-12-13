@@ -6,6 +6,7 @@ export type MapStyle = "clean" | "natural";
 export interface Pet {
   id: string;
   apiId?: string;
+  canManage?: boolean;
   name: string;
   status: PetStatus;
   gpsOnline?: boolean;

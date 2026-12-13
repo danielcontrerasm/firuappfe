@@ -16,6 +16,8 @@ jest.mock("@stomp/stompjs", () => ({
 jest.mock("./ui/FiruappSidebar.tsx", () => () => null);
 jest.mock("./ui/FiruappPetList.tsx", () => () => null);
 jest.mock("./ui/FiruappMapView.tsx", () => ({ __esModule: true, default: jest.fn() }));
+jest.mock("../Walks/PetWalkAction.tsx", () => ({ petId, petName }: { petId: string; petName: string }) =>
+  <button data-pet-id={petId}>Comenzar paseo con {petName}</button>);
 jest.mock("../../services/usePetImage.ts", () => ({ usePetImage: () => undefined }));
 jest.mock("react-router-dom", () => {
   const React = require("react");
@@ -92,6 +94,7 @@ const expectBothPetsOnMap = () => {
 test("keeps pets in both cities on the map after GPS data arrives and a pet is selected", async () => {
   render(<FiruappDashboard />);
   await screen.findByText("Perímetro Urbano Barranquilla · Carrera 30");
+  expect(screen.getByRole("button", { name: "Comenzar paseo con Peluche" })).toHaveAttribute("data-pet-id", "1");
 
   expect(screen.getByRole("combobox")).toHaveTextContent("All cities");
   expectBothPetsOnMap();
@@ -287,10 +290,43 @@ test("shows the mobile demo pet online when its safe zone is disabled", async ()
     const sheet = within(await screen.findByRole("region", { name: "Ubicación de Bella (Demo)" }));
     expect(await sheet.findByText("En línea")).toBeInTheDocument();
     expect(sheet.queryByText("En zona segura")).not.toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: /Comenzar paseo/ })).not.toBeInTheDocument();
   } finally {
     setDemoGeofenceEnabled("mock-2", true);
     window.history.replaceState(null, "", previousUrl);
     restoreMatchMedia();
+  }
+});
+
+test("offers the mobile walk action for a shared pet without a GPS fix and removes it after access expires", async () => {
+  const restoreViewport = mockMobileViewport();
+  const previousUrl = window.location.href;
+  const guest = { id: 2, email: "cuidador@example.test", role: "USER" };
+  const sharedPet = { id: 8, name: "Nube", ownerId: 7, ownerEmail: "dueno@example.test" };
+  let shared = true;
+  localStorage.setItem("token", `test.${window.btoa(JSON.stringify(guest))}.test`);
+  (axios.get as jest.Mock).mockImplementation(async (url: string) => {
+    if (url.endsWith("/api/me")) return { data: guest };
+    if (url.endsWith("/api/pets")) return { data: shared ? [sharedPet] : [] };
+    return { data: [] };
+  });
+  try {
+    window.history.replaceState(null, "", "/owner-dashboard?pet=db-8");
+    render(<FiruappDashboard />);
+    const action = await screen.findByRole("button", { name: "Comenzar paseo con Nube" });
+    expect(action).toHaveAttribute("data-pet-id", "8");
+    expect(screen.getByText("Ubicación no disponible")).toBeInTheDocument();
+    const listed = (FiruappMapView as jest.Mock).mock.calls.at(-1)[0].pets;
+    expect(listed.find((pet: any) => pet.apiId === "8").canManage).toBe(false);
+
+    shared = false;
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(screen.queryByRole("button", { name: "Comenzar paseo con Nube" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nube" })).not.toBeInTheDocument();
+  } finally {
+    localStorage.removeItem("token");
+    window.history.replaceState(null, "", previousUrl);
+    restoreViewport();
   }
 });
 

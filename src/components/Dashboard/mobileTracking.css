@@ -94,6 +94,7 @@
 .firu-fix-info svg { font-size: 17px; flex-shrink: 0; }
 .firu-fix-age i { display: inline-block; width: 11px; height: 11px; margin: 0 3px; border-radius: 50%; background: #16a73b; }
 .firu-location-actions { display: grid; grid-template-columns: minmax(0, 1fr) 61px; gap: 9px; }
+.firu-sheet-walk-action:not(:empty) { display: grid; margin-top: 8px; }
 .firu-directions, .firu-share-location {
   display: flex; gap: 9px; align-items: center; justify-content: center; min-height: 48px;
   text-decoration: none; border: 0; border-radius: 15px; cursor: pointer;
