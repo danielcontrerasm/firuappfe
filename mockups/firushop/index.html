@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FiruShop · Vista previa móvil</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; background:#eef4fa; color:#0b213d; font:16px/1.5 system-ui,sans-serif }
+  main { min-height:100dvh; display:flex; align-items:center; justify-content:center; gap:clamp(32px,6vw,100px); padding:18px }
+  aside { width:320px }
+  h1 { font-size:40px; letter-spacing:-2px; margin:0 }
+  small { font-weight:700; color:#00766e }
+  p { color:#466078; margin:10px 0 24px }
+  nav { display:flex; align-items:center; gap:6px }
+  button,select { cursor:pointer; font:inherit; font-weight:600; color:inherit; background:white; border:1px solid #ccd9e6; border-radius:12px; height:44px }
+  nav button { width:44px; font-size:21px }
+  select { flex:1; min-width:0; padding:0 8px; font-size:15px }
+  label { display:block; margin-top:16px; cursor:pointer; font-size:14px }
+  input { accent-color:#00887b }
+  section { width:min(512px, calc(50dvh - 18px), 48vw); aspect-ratio:1/2; position:relative; background-size:300% 100%; border-radius:9% / 4.5%; box-shadow:0 14px 45px #15345316 }
+  section button { position:absolute; height:auto; padding:0; border:none; background:transparent }
+  section button:focus-visible,section button:hover,.guide button { outline:2px dashed #00887b; outline-offset:-2px; background:#5de9d92b }
+  @media (max-width:720px) {
+    main { flex-direction:column; gap:5px; padding:5px }
+    aside { width:min(100%, 440px) }
+    h1,small,p { display:none }
+    label { margin:4px 0; text-align:center }
+    section { width:min(100%, calc(50dvh - 50px)) }
+  }
+</style>
+<main>
+  <aside>
+    <small>FiruApp · Prototipo móvil</small>
+    <h1>FiruShop</h1>
+    <p>Prueba el buscador o toca <b>Camas</b> para explorar los filtros. Las zonas marcadas conectan pantallas de ejemplo.</p>
+    <nav aria-label="Pantallas del prototipo">
+      <button id="prev" aria-label="Anterior">←</button>
+      <select id="views" aria-label="Elegir pantalla"></select>
+      <button id="next" aria-label="Siguiente">→</button>
+    </nav>
+    <label><input id="guide" type="checkbox" checked> Resaltar zonas interactivas</label>
+  </aside>
+  <section id="phone" class="guide" aria-label="Vista previa"></section>
+</main>
+<script>
+  // Áreas de navegación en las coordenadas de cada columna de 512 × 1024.
+  const home = [208,920,100,75,0,'Volver a la tienda'];
+  const back = [18,55,60,70,-1,'Volver'];
+  const cart = [418,52,80,72,9,'Ver carrito'];
+  const screens = [
+    ['Inicio','inicio-movil',0, [
+      [26,160,460,56,2,'Buscar productos'],[30,234,450,162,1,'Ver ofertas'],
+      [262,459,110,120,5,'Camas'],[28,766,224,154,8,'Cama Nube'],cart
+    ]],
+    ['Ofertas y tiendas','inicio-movil',1, [[28,58,394,58,2,'Buscar productos'],cart,home]],
+    ['Buscar','busqueda-movil',0, [
+      back,[80,68,410,60,3,'Simular escritura de «pel»'],[28,180,398,54,8,'Cama Nube'],
+      [262,405,224,49,4,'Pelotas'],[28,458,226,49,5,'Camas'],[260,578,112,144,5,'Camas'],
+      [16,742,480,240,3,'Simular escritura de «pel»']
+    ]],
+    ['Sugerencias','busqueda-movil',1, [
+      back,[422,70,65,54,2,'Borrar consulta'],[30,181,450,50,4,'Buscar pelota'],
+      [30,684,450,52,4,'Ver los resultados'],[378,924,116,54,4,'Buscar pelota']
+    ]],
+    ['Resultados','busqueda-movil',2, [back,[82,69,336,56,2,'Cambiar búsqueda'],cart,home]],
+    ['Camas','categoria-camas',0, [
+      back,cart,[246,482,112,49,6,'Abrir filtros'],[28,544,220,195,8,'Cama Nube'],home
+    ]],
+    ['Filtros','categoria-camas',1, [
+      [426,203,62,62,-1,'Cerrar filtros'],[26,911,154,68,5,'Limpiar'],
+      [190,911,298,68,7,'Ver 6 productos con los filtros del ejemplo']
+    ]],
+    ['Camas filtradas','categoria-camas',2, [
+      [18,55,60,70,5,'Volver a Camas'],cart,[218,187,126,50,6,'Editar filtros'],
+      [370,288,122,50,5,'Limpiar todo'],[25,353,222,260,8,'Cama Nube'],home
+    ]],
+    ['Cama Nube','inicio-movil',2, [back,cart,[192,918,300,62,9,'Ver carrito de ejemplo']]],
+    ['Carrito','compra-movil',2, [back,[26,151,286,172,8,'Cama Nube']]]
+  ];
+  const phone = document.querySelector('#phone');
+  const views = document.querySelector('#views');
+  const historyStack = [];
+  screens.forEach(([title],i) => views.add(new Option((i+1)+' · '+title,i)));
+  function show(index, record = true) {
+    if (index === -1) index = historyStack.pop() ?? 0;
+    else if (record && index !== views.selectedIndex) historyStack.push(views.selectedIndex);
+    if (index === 0) historyStack.length = 0;
+    views.selectedIndex = index;
+    const [title,file,column,links] = screens[index];
+    phone.setAttribute('aria-label',title);
+    phone.style.backgroundImage = 'url("'+file+'.png")';
+    phone.style.backgroundPosition = (column*50)+'% 0%';
+    phone.replaceChildren();
+    for (const [x,y,w,h,target,name] of links) {
+      const spot = document.createElement('button');
+      spot.title = name;
+      spot.setAttribute('aria-label', name);
+      spot.style.cssText = 'left:'+x/5.12+'%;top:'+y/10.24+'%;width:'+w/5.12+'%;height:'+h/10.24+'%';
+      spot.onclick = () => show(target);
+      phone.append(spot);
+    }
+  }
+  views.onchange = () => { historyStack.length = 0; show(views.selectedIndex,false) };
+  document.querySelector('#prev').onclick = () => show((views.selectedIndex+screens.length-1)%screens.length);
+  document.querySelector('#next').onclick = () => show((views.selectedIndex+1)%screens.length);
+  document.querySelector('#guide').onchange = e => phone.classList.toggle('guide',e.target.checked);
+  show(0);
+</script>
+</html>
