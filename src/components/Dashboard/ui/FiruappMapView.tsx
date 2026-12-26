@@ -15,7 +15,9 @@ import { createDemoGeofence, createDemoPetLocations } from "./dashboardDemoData.
 import { loadPetImage } from "../../../services/usePetImage.ts";
 import { buildApiUrl } from "../../../config/runtime";
 import { isGpsOnline, useGpsStatusTime } from "./petConnectivity.ts";
-import { extractPetLocations, normalizePetZone, readPetBattery, PetZone } from "../../../services/petData.ts";
+import { readDashboardPoints, readDashboardZones } from "../../../services/dashboardStartup.ts";
+import { accessDenied } from "../../../services/petLists.ts";
+import { normalizePetZone, readPetBattery, PetZone } from "../../../services/petData.ts";
 import { isOwnedByCurrentUser } from "../../../services/auth.ts";
 import { getPetGeofences } from "../../../services/geofences.ts";
 
@@ -40,7 +42,7 @@ interface PetLocation {
 interface PetGeofence {
   id: string | number;
   petId: string;
-  petName: string;
+  petName?: string;
   name?: string;
   type: "polygon" | "circle";
   coordinates?: LatLngExpression[];
@@ -58,6 +60,7 @@ interface MapViewProps {
   petDataMode?: PetDataMode;
   showGeofences?: boolean;
   onShowGeofencesChange?: (visible: boolean) => void;
+  onVisibleZoneCountChange?: (count: number | undefined) => void;
   mapStyle?: MapStyle;
   onMapStyleChange?: (style: MapStyle) => void;
   locationCity?: string;
@@ -192,14 +195,15 @@ const normalizeCircleCenter = (geofence: any): LatLngExpression | null => {
  * const isPointInsideGeofence = ...
  */
 
-const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGeofence[] => {
+const normalizeGeofences = (data: any, detailId?: string): PetGeofence[] => {
   const rawGeofences = data?.geofences || data?.items || data || [];
   const geofences = Array.isArray(rawGeofences) ? rawGeofences : [rawGeofences];
 
   return geofences
     .map((geofence: any, index: number) => {
       if (!geofence || geofence.enabled === false) return null;
-      if (geofence.petId != null && String(geofence.petId) !== pet.id) return null;
+      const petId = String(geofence.petId ?? detailId ?? "");
+      if (!petId || (detailId && petId !== detailId)) return null;
       const type = (geofence?.type || geofence?.shape || "").toLowerCase();
       const name = geofence?.name ?? geofence?.label;
       const center = normalizeCircleCenter(geofence);
@@ -208,9 +212,8 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
       if (type === "circle" || (center && Number.isFinite(radiusMeters))) {
         if (!center || !Number.isFinite(radiusMeters) || radiusMeters <= 0) return null;
         return {
-          id: geofence.id ?? `${pet.id}-circle-${index}`,
-          petId: pet.id,
-          petName: pet.name,
+          id: geofence.id ?? `${petId}-circle-${index}`,
+          petId,
           name,
           type: "circle",
           center,
@@ -223,9 +226,8 @@ const normalizeGeofences = (data: any, pet: { id: string; name: string }): PetGe
       if (coordinates.length < 3) return null;
 
       return {
-        id: geofence.id ?? `${pet.id}-geofence-${index}`,
-        petId: pet.id,
-        petName: pet.name,
+        id: geofence.id ?? `${petId}-geofence-${index}`,
+        petId,
         name,
         type: "polygon",
         coordinates,
@@ -472,13 +474,16 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   mapResizeKey,
   showGeofences: controlledShowGeofences,
   onShowGeofencesChange,
+  onVisibleZoneCountChange,
   mapStyle: controlledMapStyle,
   onMapStyleChange,
 }) => {
   const now = useGpsStatusTime();
   const [locationRequestFinished, setLocationRequestFinished] = useState(false);
   const [petLocations, setPetLocations] = useState<PetLocation[]>([]);
-  const [petGeofences, setPetGeofences] = useState<PetGeofence[]>([]);
+  const [zoneResult, setZoneResult] = useState<{
+    scope: string; token: string | null; zones: PetGeofence[];
+  }>();
   const [localShowGeofences, setLocalShowGeofences] = useState(true);
   const [localMapStyle, setLocalMapStyle] = useState<MapStyle>("clean");
   const showGeofences = controlledShowGeofences ?? localShowGeofences;
@@ -540,14 +545,13 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   ]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    let timer: number;
+    const token = localStorage.getItem("token");
     const fetchPetLocations = async () => {
       try {
-        const token = localStorage.getItem("token");
-        const response = await axios.get(apiUrl, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
-        const locations = extractPetLocations(response.data);
+        const locations = await readDashboardPoints(apiUrl, controller.signal);
+        if (controller.signal.aborted || localStorage.getItem("token") !== token) return;
 
         if (Array.isArray(locations)) {
           const normalized = locations
@@ -585,20 +589,23 @@ const FiruappMapView: React.FC<MapViewProps> = ({
             })
             .filter(Boolean) as PetLocation[];
 
-          if (active) setPetLocations(normalized);
+          setPetLocations(normalized);
         }
       } catch (error) {
-        console.error("Error fetching pet locations:", error);
+        if (!controller.signal.aborted && accessDenied(error)) setPetLocations([]);
       } finally {
-        if (active) setLocationRequestFinished(true);
+        if (!controller.signal.aborted) {
+          setLocationRequestFinished(true);
+          if (localStorage.getItem("token") !== token) setPetLocations([]);
+          else timer = window.setTimeout(fetchPetLocations, 30000);
+        }
       }
     };
 
     fetchPetLocations();
-    const interval = window.setInterval(fetchPetLocations, 30000);
     return () => {
-      active = false;
-      window.clearInterval(interval);
+      controller.abort();
+      window.clearTimeout(timer);
     };
   }, [apiUrl]);
 
@@ -611,42 +618,49 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     onLocationsChange?.(locations);
   }, [petDataMode, petLocations, mockPetLocations, onLocationsChange]);
 
+  // The server can resolve the overview independently of the profile and GPS lists.
+  // Filtering or renaming pets changes only the local join, never the polling cadence.
+  const zonePetIds = useMemo(() => {
+    const withFix = new Set(petLocations.map(location => String(location.petId)));
+    return new Set(mapPets.flatMap(pet => {
+      const id = String(pet.apiId || pet.id);
+      return !id || id.startsWith("mock-") || (pet.canManage === false && !withFix.has(id)) ? [] : [id];
+    }));
+  }, [mapPets, petLocations]);
+  const zoneScope = !showGeofences || petDataMode === "mock" ? undefined
+    : petDetail ? zonePetIds.values().next().value : "dashboard";
+  const zoneToken = localStorage.getItem("token");
+
   useEffect(() => {
-    let cancelled = false;
-    const fetchPetGeofences = async () => {
-      const petsInLocationFeed = new Set(petLocations.map(location => String(location.petId)));
-      const petsForGeofences = mapPets
-        .filter(pet => pet.canManage !== false || petsInLocationFeed.has(pet.apiId || pet.id))
-        .map((pet) => ({
-          id: pet.apiId || pet.id,
-          name: pet.name,
-        }))
-        .filter((pet) => pet.id && !String(pet.id).startsWith("mock-"));
-
-      if (!petsForGeofences.length) {
-        setPetGeofences([]);
-        return;
+    if (!zoneScope) {
+      setZoneResult(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: number;
+    const current = () => !controller.signal.aborted && localStorage.getItem("token") === zoneToken;
+    const refresh = async () => {
+      const detailId = zoneScope === "dashboard" ? undefined : zoneScope;
+      try {
+        const { data } = detailId
+          ? await getPetGeofences(detailId, zoneToken, controller.signal)
+          : await readDashboardZones(controller.signal);
+        if (current()) setZoneResult({
+          scope: zoneScope, token: zoneToken, zones: normalizeGeofences(data, detailId),
+        });
+      } catch {
+        if (current()) setZoneResult(undefined);
+      } finally {
+        if (current()) timer = window.setTimeout(refresh, 30000);
       }
-
-      const token = localStorage.getItem("token");
-      const responses = await Promise.all(
-        petsForGeofences.map(async (pet) => {
-          try {
-            const response = await getPetGeofences(pet.id, token);
-            return normalizeGeofences(response.data, pet);
-          } catch (error) {
-            console.error(`Error fetching geofences for ${pet.name}:`, error);
-            return [];
-          }
-        })
-      );
-
-      if (!cancelled) setPetGeofences(responses.flat());
     };
 
-    fetchPetGeofences();
-    return () => { cancelled = true; };
-  }, [mapPets, petLocations]);
+    refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [zoneScope, zoneToken]);
 
   const displayMarkers = useMemo(() => {
     const locations = petDataMode === "mock" ? mockPetLocations
@@ -664,7 +678,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     return Array.from(latest.values());
   }, [petDataMode, petLocations, visiblePetIds, mockPetLocations, petDetail, mobileTracking]);
 
-  const markerPetIds = useMemo(
+  const markerPetIdsKey = useMemo(
     () =>
       Array.from(
         new Set(
@@ -672,11 +686,11 @@ const FiruappMapView: React.FC<MapViewProps> = ({
             .map((pet) => pet.petId)
             .filter((petId): petId is string | number => petId != null)
             .map(String)
+            .filter(id => dashboardPetByLocationPetId[id]?.imageUrl !== null)
         )
-      ),
-    [displayMarkers]
+      ).sort().join("|"),
+    [displayMarkers, dashboardPetByLocationPetId]
   );
-  const markerPetIdsKey = markerPetIds.join("|");
 
   /*
    * Optional client-side outside-geofence marker detection.
@@ -690,7 +704,11 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   );
 
   useEffect(() => {
-    if ((!mobileTracking && petDetail) || !markerPetIds.length) return undefined;
+    if ((!mobileTracking && petDetail) || !markerPetIdsKey) {
+      setPetImageBlobUrls(previous => Object.keys(previous).length ? {} : previous);
+      return;
+    }
+    const markerPetIds = markerPetIdsKey.split("|");
 
     let cancelled = false;
 
@@ -718,7 +736,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [markerPetIds, markerPetIdsKey, petDetail, mobileTracking]);
+  }, [markerPetIdsKey, petDetail, mobileTracking]);
 
   const onlineMarkerCount = displayMarkers.filter((pet) => isGpsOnline(pet.timestamp, now)).length;
   const hasOnlinePets = onlineMarkerCount > 0;
@@ -732,12 +750,19 @@ const FiruappMapView: React.FC<MapViewProps> = ({
     if (!isGpsOnline(location?.timestamp, trackingTime)) return "offline";
     return alertPetIds.has(id) || isAlertStatus(location?.status) ? "outside" : "online";
   };
-  const visibleZones = petGeofences.filter(zone => visiblePetIds.has(zone.petId));
+  const currentZones = zoneResult && zoneResult.scope === zoneScope && zoneResult.token === zoneToken
+    ? zoneResult.zones : undefined;
+  const visibleZones = currentZones?.filter(zone => zonePetIds.has(zone.petId)) ?? [];
   const demoZones: PetGeofence[] = displayMarkers
     .filter(pet => String(pet.petId ?? pet.id).startsWith("mock-"))
     .map(createDemoGeofence)
     .filter(zone => zone.enabled);
   const zones = showGeofences ? [...demoZones, ...visibleZones] : [];
+  const zoneCount = showGeofences && (currentZones || petDataMode === "mock") ? zones.length : undefined;
+  useEffect(() => {
+    onVisibleZoneCountChange?.(zoneCount);
+  }, [onVisibleZoneCountChange, zoneCount]);
+
   const fullMap = petDetail || mobileTracking;
 
   if (petDetail && !displayMarkers.length) {
@@ -993,7 +1018,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
                 </Tooltip>
               </CircleMarker>;
             } else if (!mobileTracking && !isDemo) {
-              popup = <Popup><strong>{geofence.petName}</strong><br />Saved {geofence.type} geofence</Popup>;
+              popup = <Popup><strong>{dashboardPetByLocationPetId[geofence.petId]?.name || geofence.petName}</strong><br />Saved {geofence.type} geofence</Popup>;
             }
             const key = `${geofence.petId}-${geofence.id}`;
             return <React.Fragment key={key}>
@@ -1009,7 +1034,7 @@ const FiruappMapView: React.FC<MapViewProps> = ({
           )}
           {displayMarkers.map((pet) => {
             const petId = pet.petId != null ? String(pet.petId) : undefined;
-            const markerImage = petId ? petImageBlobUrls[petId] : undefined;
+            const markerImage = petId && dashboardPetByLocationPetId[petId]?.imageUrl !== null ? petImageBlobUrls[petId] : undefined;
             const markerStatus = petId && alertPetIds.has(petId)
               ? "out_of_geofence"
               : (petId && statusByPetId[petId]) || pet.status;
@@ -1019,7 +1044,9 @@ const FiruappMapView: React.FC<MapViewProps> = ({
             const name = pet.petName || dashboardPet?.name || "Mascota";
             let icon;
             if (mobileTracking) {
-              const image = markerImage || dashboardPet?.imageUrl || dashboardPet?.avatarUrl || pet.imageUrl || pet.avatarUrl;
+              const preview = dashboardPet?.imageUrl;
+              const image = markerImage || (preview?.endsWith(`/api/pets/${id}/image`) ? undefined : preview)
+                || dashboardPet?.avatarUrl || pet.imageUrl || pet.avatarUrl;
               icon = photoPin(name, image, trackingState(id), petDetail);
             } else if (petDetail) {
               icon = detailPin;
@@ -1186,4 +1213,4 @@ const FiruappMapView: React.FC<MapViewProps> = ({
   );
 };
 
-export default FiruappMapView;
+export default React.memo(FiruappMapView);

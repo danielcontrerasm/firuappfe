@@ -228,7 +228,10 @@ const authHeaders = () => {
 };
 
 const api = async <T = any>(method: string, path: string, data?: unknown): Promise<T> => {
-  const response = await axios({ method, url: buildApiUrl(path), data, headers: authHeaders() });
+  const response = await axios({
+    method, url: buildApiUrl(path), data, headers: authHeaders(),
+    timeout: path.startsWith("/api/dog-walks/") ? 15000 : undefined,
+  });
   return response.data as T;
 };
 
@@ -315,7 +318,7 @@ const MapBounds: React.FC<{ points: RoutePoint[] }> = ({ points }) => {
   return null;
 };
 
-const RouteMap: React.FC<{ points: RoutePoint[]; active: boolean }> = ({ points, active }) => {
+const RouteMap: React.FC<{ points: RoutePoint[]; active: boolean; paused: boolean }> = ({ points, active, paused }) => {
   const firstPoint = points[0] || demoRoute[0];
   const coordinates = points.map((point) => [point.latitude, point.longitude] as [number, number]);
   const markerColor = (kind: RoutePoint["kind"]) => {
@@ -350,7 +353,7 @@ const RouteMap: React.FC<{ points: RoutePoint[]; active: boolean }> = ({ points,
         <Box><span className="walker-legend-dot walker-legend-stop" /> Parada</Box>
         <Box><span className="walker-legend-dot walker-legend-finish" /> Fin</Box>
       </Box>
-      {!active && <Box className="walker-map-paused">Ruta lista para iniciar</Box>}
+      {(!active || paused) && <Box className="walker-map-paused">{paused ? "Ruta pausada" : "Ruta lista para iniciar"}</Box>}
     </Box>
   );
 };
@@ -419,8 +422,9 @@ const availabilityClass = (status: AvailabilitySlot["status"]) => {
 
 const WalkerDashboard: React.FC = () => {
   const navigate = useNavigate();
+  const usingDemoView = typeof window === "undefined" || !window.localStorage.getItem("token");
   const [requests, setRequests] = useState<WalkerRequest[]>(demoRequests);
-  const [walks, setWalks] = useState<WalkerWalk[]>(demoWalks);
+  const [walks, setWalks] = useState<WalkerWalk[]>(usingDemoView ? demoWalks : []);
   const [pets, setPets] = useState<WalkerPet[]>(demoPets);
   const [profileName, setProfileName] = useState("Andrés Mejía");
   const [availability, setAvailability] = useState<AvailabilitySlot[]>(() => {
@@ -433,8 +437,6 @@ const WalkerDashboard: React.FC = () => {
     }
   });
   const [routePoints, setRoutePoints] = useState<RoutePoint[]>(demoRoute);
-  const [routeActive, setRouteActive] = useState(true);
-  const [routePaused, setRoutePaused] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<WalkerRequest | null>(null);
   const [quote, setQuote] = useState("");
   const [petSearch, setPetSearch] = useState("");
@@ -448,7 +450,9 @@ const WalkerDashboard: React.FC = () => {
     () => walks.find((walk) => ["IN_PROGRESS", "PAUSED"].includes(String(walk.status).toUpperCase())),
     [walks],
   );
-  const usingDemoView = typeof window === "undefined" || !window.localStorage.getItem("token");
+  const routeActive = Boolean(activeWalk);
+  const routePaused = activeWalk?.status === "PAUSED";
+
   const pendingRequests = useMemo(() => requests.filter((request) => ["PENDING", "NEGOTIATING"].includes(request.status)), [requests]);
   const todayRequests = useMemo(() => {
     if (!requests.length) return 0;
@@ -510,19 +514,12 @@ const WalkerDashboard: React.FC = () => {
       setPets(extractCollection(petResult.value).map(mapWalkerPet));
     }
     if (walkResult.status === "fulfilled") {
-      const remoteWalks = extractCollection(walkResult.value).map((walk: any, index) => ({
-        id: walk.id ?? `remote-walk-${index}`,
-        petName: walk.petName || walk.pet?.name,
-        ownerName: walk.ownerName || walk.owner?.name,
-        status: walk.status,
-        agreedPrice: walk.agreedPrice,
-        startedAt: walk.startedAt,
-        lastPosition: walk.lastPosition,
-      }));
+      // A walker may also own pets. Direct walks have their own controls.
+      const remoteWalks = extractCollection(walkResult.value).filter(walk =>
+        isPersistableId(walk.id) && !(walk.walkRequestId === null && walk.walkerProfileId === null)
+      );
       setWalks(remoteWalks);
       const remoteActive = remoteWalks.find((walk) => ["IN_PROGRESS", "PAUSED"].includes(String(walk.status).toUpperCase()));
-      setRouteActive(Boolean(remoteActive));
-      setRoutePaused(String(remoteActive?.status).toUpperCase() === "PAUSED");
 
       if (remoteActive && isPersistableId(remoteActive.id)) {
         try {
@@ -550,6 +547,29 @@ const WalkerDashboard: React.FC = () => {
   useEffect(() => {
     void loadRemoteData();
   }, [loadRemoteData]);
+
+  useEffect(() => {
+    const id = activeWalk?.id;
+    if (usingDemoView || loading || id == null || !isPersistableId(id)) return;
+    let stopped = false;
+    const refresh = async () => {
+      try {
+        const updated = await api<WalkerWalk>("GET", `/api/dog-walks/${id}`);
+        if (!stopped && updated?.id === id && updated.status) {
+          setWalks(current => current.map(walk => walk.id === id ? updated : walk));
+        }
+      } catch {
+        if (!stopped) setError("No fue posible actualizar el estado del paseo.");
+      } finally {
+        if (!stopped) timer = window.setTimeout(refresh, 15000);
+      }
+    };
+    let timer = window.setTimeout(refresh, 15000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeWalk?.id, loading, usingDemoView]);
 
   const updateAvailability = (index: number) => {
     const nextStatus: Record<AvailabilitySlot["status"], AvailabilitySlot["status"]> = {
@@ -633,12 +653,19 @@ const WalkerDashboard: React.FC = () => {
     const confirmedRequest = requests.find((request) => request.status === "CONFIRMED" && isPersistableId(request.id));
     setLoading(true);
     try {
-      if (confirmedRequest) {
+      if (usingDemoView) {
+        setWalks(demoWalks);
+      } else {
+        if (!confirmedRequest) {
+          setError("Necesitas una solicitud confirmada para iniciar la ruta.");
+          return;
+        }
         const walk = await api<WalkerWalk>("POST", `/api/walk-requests/${confirmedRequest.id}/start`);
-        setWalks((current) => [...current, { ...walk, status: "IN_PROGRESS" }]);
+        if (!walk?.id || !["IN_PROGRESS", "PAUSED"].includes(walk.status || "")) {
+          throw new Error("No se pudo confirmar el inicio del paseo.");
+        }
+        setWalks((current) => [...current, walk]);
       }
-      setRouteActive(true);
-      setRoutePaused(false);
       setNotice("Ruta iniciada. Comparte tu ubicación GPS desde el panel de paseos.");
       scrollToSection("route");
     } catch (routeError: any) {
@@ -648,30 +675,26 @@ const WalkerDashboard: React.FC = () => {
     }
   };
 
-  const toggleRoutePause = async () => {
-    if (activeWalk && isPersistableId(activeWalk.id)) {
-      try {
-        await api("POST", `/api/dog-walks/${activeWalk.id}/${routePaused ? "resume" : "pause"}`);
-      } catch {
-        // Keep the control useful even when the backend does not expose pause yet.
+  const changeRoute = async (action: "pause" | "resume" | "complete") => {
+    if (!activeWalk || loading) return;
+    const status = { pause: "PAUSED", resume: "IN_PROGRESS", complete: "COMPLETED" }[action];
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = usingDemoView
+        ? { ...activeWalk, status }
+        : await api<WalkerWalk>("POST", `/api/dog-walks/${activeWalk.id}/${action}`);
+      if (updated?.id !== activeWalk.id || updated.status !== status) {
+        throw new Error("No se pudo confirmar el estado de la ruta.");
       }
+      setWalks(current => current.map(walk => walk.id === updated.id ? updated : walk));
+      setNotice({ pause: "Ruta pausada.", resume: "Ruta reanudada.", complete: "Ruta cerrada. ¡Buen trabajo!" }[action]);
+    } catch (routeError: any) {
+      setError(routeError?.response?.data?.message || "No fue posible actualizar la ruta.");
+    } finally {
+      setLoading(false);
     }
-    setRoutePaused((current) => !current);
-    setNotice(routePaused ? "Ruta reanudada." : "Ruta pausada.");
-  };
-
-  const closeRoute = async () => {
-    if (activeWalk && isPersistableId(activeWalk.id)) {
-      try {
-        await api("POST", `/api/dog-walks/${activeWalk.id}/complete`);
-      } catch {
-        // The dashboard still reflects the local state if completion is unavailable.
-      }
-    }
-    setRouteActive(false);
-    setRoutePaused(false);
-    setWalks((current) => current.map((walk) => walk.id === activeWalk?.id ? { ...walk, status: "COMPLETED" } : walk));
-    setNotice("Ruta cerrada. ¡Buen trabajo!");
   };
 
   const navigateFromSidebar = (key: string, destination?: string) => {
@@ -843,19 +866,19 @@ const WalkerDashboard: React.FC = () => {
               <Box>
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <Typography component="h2">Ruta diaria</Typography>
-                  <span className={`walker-progress-pill${routeActive ? " is-progress" : ""}`}>{routeActive ? "En progreso" : "Sin iniciar"}</span>
+                  <span className={`walker-progress-pill${routeActive ? " is-progress" : ""}`}>{routePaused ? "Pausada" : routeActive ? "En progreso" : "Sin iniciar"}</span>
                 </Stack>
                 <Typography className="walker-section-caption">Sigue el recorrido y mantén informados a los dueños.</Typography>
               </Box>
               <Stack className="walker-route-actions" direction="row" spacing={0.85} flexWrap="wrap" useFlexGap>
-                <Button className="walker-route-start" startIcon={<PlayArrowIcon />} onClick={startRoute} disabled={routeActive}>Iniciar ruta</Button>
-                <Button className="walker-route-pause" startIcon={<PauseIcon />} onClick={() => void toggleRoutePause()} disabled={!routeActive}>{routePaused ? "Reanudar ruta" : "Pausar ruta"}</Button>
+                <Button className="walker-route-start" startIcon={<PlayArrowIcon />} onClick={startRoute} disabled={loading || routeActive}>Iniciar ruta</Button>
+                <Button className="walker-route-pause" startIcon={<PauseIcon />} onClick={() => void changeRoute(routePaused ? "resume" : "pause")} disabled={loading || !routeActive}>{routePaused ? "Reanudar ruta" : "Pausar ruta"}</Button>
                 <Button className="walker-outline-button is-blue" startIcon={<AddIcon />} onClick={() => setNotice("Selecciona una mascota desde el panel de paseos.")}>Agregar mascota</Button>
-                <Button className="walker-outline-button is-red" startIcon={<StopIcon />} onClick={() => void closeRoute()} disabled={!routeActive}>Cerrar ruta</Button>
+                <Button className="walker-outline-button is-red" startIcon={<StopIcon />} onClick={() => void changeRoute("complete")} disabled={loading || !routeActive}>Cerrar ruta</Button>
               </Stack>
             </Box>
             <Box className="walker-route-grid">
-              <RouteMap points={routePoints} active={routeActive && !routePaused} />
+              <RouteMap points={routePoints} active={routeActive} paused={routePaused} />
               <Box className="walker-route-pets">
                 {visibleRoutePets.map((pet, index) => (
                   <Box className="walker-route-pet" key={`${pet.name}-${index}`}>

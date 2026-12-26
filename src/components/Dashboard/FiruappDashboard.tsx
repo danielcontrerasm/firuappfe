@@ -1,6 +1,5 @@
 // pages/FiruappDashboard.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import axios from "axios";
 import { useLocation, useNavigate } from "react-router-dom";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
 import FiruappMapView from "./ui/FiruappMapView.tsx";
@@ -41,7 +40,9 @@ import PetsIcon from "@mui/icons-material/Pets";
 import SecurityIcon from "@mui/icons-material/Security";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import { usePetImage } from "../../services/usePetImage.ts";
-import { buildApiUrl } from "../../config/runtime";
+import { readDashboardPets } from "../../services/dashboardStartup.ts";
+import { accessDenied, PET_PAGE_SIZE } from "../../services/petLists.ts";
+import { fetchCurrentProfile } from "../../services/currentUser.ts";
 import {
   decodeAuthToken,
   getAuthRoles,
@@ -179,25 +180,10 @@ const mapPetDtoToDashboardPet = (dto: any, canManage: boolean): Pet => ({
   age: dto.age != null ? `${dto.age} years` : undefined,
   weight: dto.weight != null ? `${dto.weight} kg` : undefined,
   battery: readPetBattery(dto),
-  imageUrl: dto.imageUrl || dto.avatarUrl || dto.photoUrl,
+  imageUrl: dto.avatarUrl || dto.photoUrl || dto.imageUrl,
   signal: "Good",
   speed: "0.0 km/h",
 });
-
-const extractPetDtos = (data: any) => {
-  if (Array.isArray(data)) return data;
-  if (!data || typeof data !== "object") return [];
-  const collectionKeys = ["content", "items", "pets", "results", "rows", "payload", "records", "data"];
-  for (const key of collectionKeys) {
-    const value = data[key];
-    if (Array.isArray(value) && value.length) return value;
-    if (value && typeof value === "object") {
-      const nested = extractPetDtos(value);
-      if (nested.length) return nested;
-    }
-  }
-  return [];
-};
 
 const matchesPetFilters = (pet: Pet, filters: DashboardPetFilters) => {
   const cityTerm = filters.city.trim().toLowerCase();
@@ -282,7 +268,7 @@ const MetricCard = ({ icon, label, value, color }: { icon: React.ReactNode; labe
 };
 
 const SelectedPetAvatar: React.FC<{ pet: Pet }> = ({ pet }) => {
-  const resolvedSrc = usePetImage(pet.apiId || pet.id, pet.imageUrl || pet.avatarUrl);
+  const resolvedSrc = usePetImage(pet.apiId || pet.id, pet.avatarUrl || pet.imageUrl);
 
   return (
     <Avatar
@@ -454,14 +440,14 @@ const FiruappDashboard: React.FC = () => {
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const [serverIsAdmin, setServerIsAdmin] = useState(false);
   const canUseDemoData = true;
-  const [dashboardPets, setDashboardPets] = useState<Pet[]>([]);
-  const [databasePets, setDatabasePets] = useState<Pet[]>([]);
+  const [databasePets, setDatabasePets] = useState<{ pets: Pet[]; includeOtherLocations: boolean } | null>(null);
   const [petLocations, setPetLocations] = useState<DashboardPetLocation[]>([]);
   const [demoEnabled, setDemoEnabled] = useState(() => {
     const mapPetId = new URLSearchParams(window.location.search).get("pet");
     return demoPets.some(pet => pet.id === mapPetId);
   });
   const [showGeofences, setShowGeofences] = useState(true);
+  const [visibleZoneCount, setVisibleZoneCount] = useState<number>();
   const [mapStyle, setMapStyle] = useState<MapStyle>("clean");
   const [language, setLanguage] = useState<DashboardLanguage>(() => (
     typeof window !== "undefined" && window.localStorage.getItem("firuapp-language") === "es" ? "es" : "en"
@@ -544,12 +530,12 @@ const FiruappDashboard: React.FC = () => {
     if (!token) return undefined;
 
     let cancelled = false;
-    axios.get(buildApiUrl("/api/me"), { headers: { Authorization: `Bearer ${token}` } })
+    fetchCurrentProfile()
       .then((response) => {
         const profile = response.data?.user || response.data;
         const role = profile?.role || profile?.authority || response.data?.authority;
         const normalizedRole = String(role || "").replace(/^ROLE[_:\s-]?/i, "").toUpperCase();
-        if (!cancelled) {
+        if (!cancelled && localStorage.getItem("token") === token) {
           setServerIsAdmin(["ADMIN", "ADMINISTRATOR", "SUPERADMIN", "SUPER_ADMIN"].includes(normalizedRole));
           setAccountDetails((current) => ({
             ...current,
@@ -570,64 +556,39 @@ const FiruappDashboard: React.FC = () => {
     };
   }, []);
 
-  const fetchDatabasePets = useCallback(async () => {
-    const token = localStorage.getItem("token");
-    const response = await axios.get(buildApiUrl("/api/pets"), {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    const petDtos = extractPetDtos(response.data);
-    console.log("Dashboard DB pets response:", {
-      hasToken: Boolean(token),
-      count: Array.isArray(petDtos) ? petDtos.length : 0,
-      responseKeys: response?.data && typeof response.data === "object" ? Object.keys(response.data) : [],
-    });
-    // Authenticated lists include pets shared for the current time window.
-    return petDtos.flatMap((dto: any) => {
-      if (dto?.id == null) return [];
-      const canManage = serverIsAdmin || isOwnedByCurrentUser(dto);
-      return token || canManage ? [mapPetDtoToDashboardPet(dto, canManage)] : [];
-    });
-  }, [serverIsAdmin]);
-
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const token = localStorage.getItem("token");
+    const current = () => !controller.signal.aborted && token === localStorage.getItem("token");
     let refreshTimer: number;
 
     const load = async () => {
       try {
-        const loadedPets = await fetchDatabasePets();
-        if (!cancelled) {
-          setDatabasePets(current => loadedPets.length ? loadedPets : current.filter(pet => pet.canManage !== false));
-        }
+        const rows = await readDashboardPets(controller.signal);
+        if (!current()) return;
+        const pets = rows.flatMap(dto => {
+          if (dto?.id == null) return [];
+          const canManage = typeof dto.canManage === "boolean"
+            ? dto.canManage : serverIsAdmin || isOwnedByCurrentUser(dto);
+          return token || canManage ? [mapPetDtoToDashboardPet(dto, canManage)] : [];
+        });
+        setDatabasePets({ pets, includeOtherLocations: rows.length >= PET_PAGE_SIZE });
       } catch (error) {
-        console.error("Error loading dashboard pets from database:", error);
-        if (!cancelled) setDatabasePets(current => current.filter(pet => pet.canManage !== false));
+        if (current()) setDatabasePets(previous => ({
+          pets: accessDenied(error) ? [] : previous?.pets.filter(pet => pet.canManage) ?? [],
+          includeOtherLocations: !accessDenied(error) && previous === null,
+        }));
       } finally {
-        if (!cancelled && localStorage.getItem("token")) {
-          refreshTimer = window.setTimeout(load, 30000);
-        }
+        if (current() && token) refreshTimer = window.setTimeout(load, 30000);
       }
     };
 
     load();
-
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(refreshTimer);
     };
-  }, [fetchDatabasePets]);
-
-  useEffect(() => {
-    const nextPets = demoEnabled ? [...databasePets, ...demoPets.map(pet =>
-      isDemoGeofenceEnabled(pet.id) ? pet : { ...pet, zoneStatus: undefined }
-    )] : databasePets;
-    setDashboardPets(nextPets);
-    setSelectedPetId((currentSelectedId) =>
-      nextPets.some((pet) => pet.id === currentSelectedId)
-        ? currentSelectedId
-        : undefined
-    );
-  }, [databasePets, demoEnabled]);
+  }, [serverIsAdmin]);
 
   const latestLocationByPetId = useMemo(() => {
     const latest = new Map<string, DashboardPetLocation>();
@@ -641,6 +602,29 @@ const FiruappDashboard: React.FC = () => {
     }
     return latest;
   }, [petLocations]);
+
+  const dashboardPets = useMemo(() => {
+    const pets = [...(databasePets?.pets ?? [])];
+    if (databasePets?.includeOtherLocations) {
+      // GPS can include pets outside the directory page. A fix alone never grants management.
+      const known = new Set(pets.map(pet => pet.apiId));
+      latestLocationByPetId.forEach((location, id) => {
+        if (!id.startsWith("mock-") && !known.has(id)) {
+          pets.push({
+            id: `db-${id}`, apiId: id, canManage: false,
+            name: location.petName || `Pet ${id}`,
+            status: location.status?.toLowerCase() === "lost" ? "lost" : "active",
+            city: location.city, neighborhood: location.neighborhood, imageUrl: location.imageUrl,
+            ownerName: location.ownerName, battery: location.batteryPercent,
+            signal: "Good", speed: "0.0 km/h",
+          });
+        }
+      });
+    }
+    return demoEnabled ? [...pets, ...demoPets.map(pet =>
+      isDemoGeofenceEnabled(pet.id) ? pet : { ...pet, zoneStatus: undefined }
+    )] : pets;
+  }, [databasePets, latestLocationByPetId, demoEnabled]);
 
   const filteredDashboardPets = useMemo(() => {
     return dashboardPets
@@ -676,6 +660,17 @@ const FiruappDashboard: React.FC = () => {
       filteredDashboardPets[0],
     [filteredDashboardPets, selectedPetId]
   );
+  // Updating a summary alone should not rebuild every Leaflet marker and list row.
+  const selectPet = useCallback((petId: string) => {
+    setSelectedPetId(petId);
+    setDetailsPanelOpen(true);
+  }, []);
+  const changePetStatus = useCallback((petId: string, status: Pet["status"]) => {
+    setDatabasePets(current => current && ({
+      ...current,
+      pets: current.pets.map(pet => (pet.apiId || pet.id) === petId ? { ...pet, status } : pet),
+    }));
+  }, []);
   const focusSelectedPet = useCallback(() => {
     if (!selectedPet) return;
     setSelectedPetId(selectedPet.id);
@@ -722,32 +717,8 @@ const FiruappDashboard: React.FC = () => {
   const selectedPetLocationBorder = selectedPetIsLost ? "#ffb9bd" : selectedPetGpsOnline ? "#bbf7d0" : "#dbe7f3";
   const lostPets = useMemo(() => filteredDashboardPets.filter((pet) => pet.status === "lost"), [filteredDashboardPets]);
   const onlinePets = useMemo(() => filteredDashboardPets.filter((pet) => pet.gpsOnline), [filteredDashboardPets]);
-  const handleLocationsChange = useCallback((locations: DashboardPetLocation[]) => {
-    setPetLocations(locations);
-    setDatabasePets((currentPets) => {
-      const knownIds = new Set(currentPets.flatMap((pet) => [pet.id, pet.apiId].filter(Boolean).map(String)));
-      const petsFromLocations = locations
-        .filter((location) => location.petId != null && !String(location.petId).startsWith("mock-") && !knownIds.has(String(location.petId)))
-        .map((location) => ({
-          id: `db-${location.petId}`,
-          apiId: String(location.petId),
-          name: location.petName || `Pet ${location.petId}`,
-          status: String(location.status || "active").toLowerCase() === "lost" ? "lost" : "active",
-          ownerName: location.ownerName || "",
-          city: location.city || "",
-          neighborhood: location.neighborhood || "",
-          imageUrl: location.imageUrl,
-          battery: location.batteryPercent,
-          signal: "Good" as const,
-          speed: "0.0 km/h",
-        }));
-
-      return petsFromLocations.length ? [...currentPets, ...petsFromLocations] : currentPets;
-    });
-  }, []);
-
   useEffect(() => {
-    if (!selectedPetLocation || selectedPetLocation.city) return undefined;
+    if (!selectedPetLocation || selectedPetLocation.city || selectedPet?.city) return undefined;
 
     const cacheKey = locationCacheKey(selectedPetLocation);
     if (cityByLocationKey[cacheKey]) return undefined;
@@ -787,7 +758,7 @@ const FiruappDashboard: React.FC = () => {
       cancelled = true;
       controller.abort();
     };
-  }, [cityByLocationKey, selectedPetLocation]);
+  }, [cityByLocationKey, selectedPetLocation, selectedPet?.city]);
   const recentAlertItems = useMemo(() => {
     const liveAlerts = alertMessages.map((alert) => ({
       id: alert.id,
@@ -896,7 +867,7 @@ const FiruappDashboard: React.FC = () => {
 
   if (isMobile || routeRequested) return <React.Suspense fallback={<Box sx={{ minHeight: "100dvh", bgcolor: "white" }} />}><MobileTrackingDashboard
     pets={filteredDashboardPets}
-    onLocationsChange={handleLocationsChange}
+    onLocationsChange={setPetLocations}
     locations={latestLocationByPetId}
     avatarUrl={accountDetails.avatarUrl}
     hasAlerts={alertMessages.some(alert => !alert.resolved)}
@@ -1039,7 +1010,7 @@ const FiruappDashboard: React.FC = () => {
           >
             <SummaryCard icon={<PetsIcon />} label={copy.petsCount} value={filteredDashboardPets.length} color="#0284c7" bg="#e0f2fe" />
             <SummaryCard icon={<WifiIcon />} label={copy.online} value={onlinePets.length} color="#16a34a" bg="#d9fbe8" />
-            <SummaryCard icon={<SecurityIcon />} label={copy.safeZones} value={3} color="#0284c7" bg="#e0f2fe" />
+            <SummaryCard icon={<SecurityIcon />} label={copy.safeZones} value={visibleZoneCount ?? "—"} color="#0284c7" bg="#e0f2fe" />
             <SummaryCard icon={<WarningAmberIcon />} label={copy.alertsCount} value={recentAlertItems.length} color="#f97316" bg="#fff2dc" />
             <SummaryCard icon={<WarningAmberIcon />} label={copy.lostCount} value={lostPets.length} color="#ef4444" bg="#ffe4e8" />
           </Box>
@@ -1059,30 +1030,22 @@ const FiruappDashboard: React.FC = () => {
                 petDataMode={petDataMode}
                 showGeofences={showGeofences}
                 onShowGeofencesChange={setShowGeofences}
+                onVisibleZoneCountChange={setVisibleZoneCount}
                 mapStyle={mapStyle}
                 onMapStyleChange={setMapStyle}
                 locationCity={selectedPetGpsCity}
                 selectedPetId={selectedPet?.id}
                 mapFocusKey={mapFocusKey}
                 mapResizeKey={detailsPanelOpen ? "details" : "full-map"}
-                onSelectPet={(petId) => {
-                  setSelectedPetId(petId);
-                  setDetailsPanelOpen(true);
-                }}
-                onLocationsChange={handleLocationsChange}
+                onSelectPet={selectPet}
+                onLocationsChange={setPetLocations}
               />
               <FiruappPetsList
                 containerRef={petListRef}
                 pets={filteredDashboardPets}
                 selectedId={selectedPet?.id}
-                onSelect={(petId) => {
-                  setSelectedPetId(petId);
-                  setDetailsPanelOpen(true);
-                }}
-                onStatusChange={(petId, status) => {
-                  setDatabasePets((currentPets) => currentPets.map((pet) => ((pet.apiId || pet.id) === petId ? { ...pet, status } : pet)));
-                  setDashboardPets((currentPets) => currentPets.map((pet) => ((pet.apiId || pet.id) === petId ? { ...pet, status } : pet)));
-                }}
+                onSelect={selectPet}
+                onStatusChange={changePetStatus}
                 copy={copy}
               />
             </Paper>

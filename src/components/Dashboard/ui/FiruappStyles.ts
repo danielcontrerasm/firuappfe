@@ -14,7 +14,7 @@ export interface Pet {
   ownerName?: string;
   city?: string;
   neighborhood?: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
   avatarUrl?: string;
   race?: string;
   breed?: string;

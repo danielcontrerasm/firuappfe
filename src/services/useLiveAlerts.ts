@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
-import { jwtDecode } from "jwt-decode";
+import { decodeAuthToken, getCurrentUserEmail, getCurrentUserId, getStoredAuthToken } from "./auth.ts";
+import { fetchCurrentUser } from "./currentUser.ts";
 import { buildWsUrl } from "../config/runtime";
 
 export interface LiveAlert {
@@ -23,19 +24,15 @@ export interface LiveAlert {
 
 type AlertPayload = Record<string, any>;
 
-const getTokenClaims = (token: string | null): AlertPayload => {
-  if (!token) return {};
-  try {
-    return jwtDecode<AlertPayload>(token);
-  } catch {
-    return {};
-  }
+export const getAlertOwnerId = (claims: AlertPayload) => {
+  const candidates = [claims.ownerId, claims.owner_id, claims.owner?.id, getCurrentUserId(claims)];
+  const id = candidates.find(value => /^[1-9]\d*$/.test(String(value ?? "").trim()));
+  return id == null ? undefined : String(id).trim();
 };
 
-export const getAlertOwnerId = (claims: AlertPayload) => {
-  const value = claims.ownerId ?? claims.owner_id ?? claims.owner?.id ?? claims.userId ?? claims.user_id ?? claims.user?.id ?? claims.id ?? claims.sub;
-  if (value == null || String(value).trim() === "") return undefined;
-  return String(value);
+const watchSession = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
 };
 
 const getPayloadOwnerId = (payload: AlertPayload) =>
@@ -165,57 +162,93 @@ const writeCachedAlerts = (cacheKey: string, alerts: LiveAlert[]) => {
 export const alertBelongsToOwner = (alert: LiveAlert, ownerId?: string) =>
   !alert.ownerId || !ownerId || String(alert.ownerId) === String(ownerId);
 
+type AlertSession = {
+  token: string;
+  ownerId: string;
+  alerts: LiveAlert[];
+  connected: boolean;
+};
+
 export function useLiveAlerts() {
-  const token = typeof window === "undefined" ? null : localStorage.getItem("token");
-  const claims = useMemo(() => getTokenClaims(token), [token]);
-  const ownerId = getAlertOwnerId(claims);
-  const canLoadAlerts = Boolean(token && ownerId);
-  const cacheKey = ownerId ? `firuapp-alerts:${ownerId}` : "firuapp-alerts:anonymous";
-  const [alerts, setAlerts] = useState<LiveAlert[]>(() => (canLoadAlerts ? readCachedAlerts(cacheKey) : []));
-  const [connected, setConnected] = useState(false);
+  const token = useSyncExternalStore(watchSession, getStoredAuthToken, () => null);
+  const claims = useMemo(() => decodeAuthToken(token), [token]);
+  const [session, setSession] = useState<AlertSession>();
+  const active = session?.token === token ? session : undefined;
 
   useEffect(() => {
-    setAlerts(canLoadAlerts ? readCachedAlerts(cacheKey).filter((alert) => alertBelongsToOwner(alert, ownerId)) : []);
-    setConnected(false);
-  }, [cacheKey, canLoadAlerts, ownerId]);
+    setSession(undefined);
+    if (!token) return;
+
+    let disposed = false;
+    let client: Client | undefined;
+    let retry: number | undefined;
+    const current = () => !disposed && getStoredAuthToken() === token;
+
+    const connect = (ownerId: string) => {
+      const cacheKey = `firuapp-alerts:${ownerId}`;
+      const alerts = readCachedAlerts(cacheKey).filter(alert => alertBelongsToOwner(alert, ownerId));
+      setSession({ token, ownerId, alerts, connected: false });
+      const setConnected = (connected: boolean) => {
+        if (current()) setSession(previous => previous && { ...previous, connected });
+      };
+      const socket = new Client({
+        connectHeaders: { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` },
+        webSocketFactory: () => new SockJS(buildWsUrl("/ws")),
+        reconnectDelay: 5000,
+        onConnect: () => {
+          if (!current()) return;
+          socket.subscribe(`/topic/alerts/${ownerId}`, event => {
+            if (!current()) return;
+            const alert = normalizeLiveAlert(event.body);
+            if (!alertBelongsToOwner(alert, ownerId)) return;
+            setSession(previous => previous && {
+              ...previous,
+              alerts: [alert, ...previous.alerts.filter(existing => existing.id !== alert.id)].slice(0, 50),
+            });
+          });
+          setConnected(true);
+        },
+        onDisconnect: () => setConnected(false),
+        onStompError: () => setConnected(false),
+        onWebSocketClose: () => setConnected(false),
+      });
+      client = socket;
+      socket.activate();
+    };
+
+    // The backend issues JWTs with the email as "sub" but publishes by numeric user ID.
+    const resolveProfile = async () => {
+      try {
+        const profile = await fetchCurrentUser();
+        if (current() && Number.isSafeInteger(profile.id) && profile.id > 0) connect(String(profile.id));
+      } catch (error: any) {
+        if (current() && ![401, 403].includes(error?.response?.status)) {
+          retry = window.setTimeout(resolveProfile, 10000);
+        }
+      }
+    };
+    const id = getAlertOwnerId(claims);
+    if (id) connect(id);
+    else if (getCurrentUserEmail(claims)) void resolveProfile();
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+      void client?.deactivate();
+    };
+  }, [token, claims]);
+
+  const ownerId = active?.ownerId;
+  const alerts = active?.alerts;
+  useEffect(() => {
+    if (ownerId && alerts) writeCachedAlerts(`firuapp-alerts:${ownerId}`, alerts);
+  }, [ownerId, alerts]);
 
   const dismissAlert = useCallback((alertId: string) => {
-    setAlerts((current) => {
-      const next = current.filter((alert) => alert.id !== alertId);
-      if (canLoadAlerts) writeCachedAlerts(cacheKey, next);
-      return next;
-    });
-  }, [cacheKey, canLoadAlerts]);
+    setSession(previous => previous && previous.token === token
+      ? { ...previous, alerts: previous.alerts.filter(alert => alert.id !== alertId) }
+      : previous);
+  }, [token]);
 
-  useEffect(() => {
-    if (!canLoadAlerts || !ownerId) return undefined;
-
-    const client = new Client({
-      connectHeaders: { Authorization: token?.startsWith("Bearer ") ? token : `Bearer ${token}` },
-      webSocketFactory: () => new SockJS(buildWsUrl("/ws")),
-      reconnectDelay: 5000,
-      onConnect: () => {
-        setConnected(true);
-        client.subscribe(`/topic/alerts/${ownerId}`, (event) => {
-          const alert = normalizeLiveAlert(event.body);
-          if (!alertBelongsToOwner(alert, ownerId)) return;
-
-          setAlerts((current) => {
-            const next = [alert, ...current.filter((existing) => existing.id !== alert.id)].slice(0, 50);
-            writeCachedAlerts(cacheKey, next);
-            return next;
-          });
-        });
-      },
-      onDisconnect: () => setConnected(false),
-      onStompError: () => setConnected(false),
-      onWebSocketClose: () => setConnected(false),
-    });
-    client.activate();
-    return () => {
-      client.deactivate();
-    };
-  }, [cacheKey, canLoadAlerts, ownerId, token]);
-
-  return { alerts, connected, dismissAlert, ownerId };
+  return { alerts: alerts ?? [], connected: active?.connected ?? false, dismissAlert, ownerId };
 }

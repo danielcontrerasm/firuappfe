@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { buildApiUrl } from "../config/runtime";
 import { extractPetLocations, normalizePetZone, PetZone, readPetBattery } from "./petData.ts";
+import { accessDenied } from "./petLists.ts";
 import { isOwnedByCurrentUser } from "./auth.ts";
 
 type Report = { timestamp?: string; battery?: number; zone?: PetZone; status?: string };
@@ -38,10 +39,12 @@ export function usePetReports(url = buildApiUrl("/api/pets/locations"), enabled 
         const { data } = await axios.get(url, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
           signal: controller.signal,
+          timeout: 15000,
+          params: url === buildApiUrl("/api/pets/locations") ? { view: "compact" } : undefined,
         });
         if (!controller.signal.aborted) setReports(readReports(data));
-      } catch {
-        // Keep the last successful report. Its timestamp still determines connectivity.
+      } catch (error) {
+        if (!controller.signal.aborted && accessDenied(error)) setReports({});
       } finally {
         if (!controller.signal.aborted) next = window.setTimeout(refresh, 30000);
       }

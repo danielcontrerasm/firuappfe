@@ -134,6 +134,98 @@ describe("GPS connectivity on the map", () => {
     jest.useRealTimers();
   });
 
+  test("refreshes all fences with one request per interval, independent of GPS and battery changes", async () => {
+    const zones = () => (axios.get as jest.Mock).mock.calls.filter(([url]) => url.includes("/geofences/"));
+    const { rerender, unmount } = render(<FiruappMapView pets={pets} />);
+    await screen.findByText("1 pets online");
+    expect(zones()).toHaveLength(1);
+    expect(zones()[0][0]).toMatch(/\/api\/geofences\/dashboard$/);
+    const { timeout, signal } = zones()[0][1];
+    expect(timeout).toBe(15000);
+    rerender(<FiruappMapView pets={pets.map(p => ({ ...p, battery: 30 }))} />);
+    expect(zones()).toHaveLength(1);
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(zones()).toHaveLength(2);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  test("joins an early batch to pets by ID and filters it locally without refetching", async () => {
+    const disk = { id: 1, petId: 1, type: "CIRCLE", centerLat: 10.97, centerLng: -74.79, radiusMeters: 200 };
+    const polygon = { id: 2, petId: 4, type: "POLYGON", coordinates: [
+      [-74.92, 10.62], [-74.93, 10.63], [-74.92, 10.64], [-74.92, 10.62],
+    ] };
+    (axios.get as jest.Mock).mockImplementation(async (url: string) => ({
+      data: url.endsWith("/locations") ? reports : [
+        disk, polygon, { ...disk, petId: 8 }, { ...disk, petId: 99 },
+        { ...disk, id: 3, enabled: false }, { ...disk, petId: undefined },
+      ],
+    }));
+    const shared = { ...pets[0], id: "db-8", apiId: "8", name: "Nube", canManage: false };
+    const count = jest.fn();
+    const { rerender } = render(<FiruappMapView pets={[]} onVisibleZoneCountChange={count} />);
+    await act(() => Promise.resolve());
+    expect(screen.queryByTestId("map-geofence")).toBeNull();
+    await act(async () => { rerender(<FiruappMapView pets={[...pets, shared]} onVisibleZoneCountChange={count} />); });
+    expect(count).toHaveBeenLastCalledWith(2);
+    const zones = screen.getAllByTestId("map-geofence");
+    expect(zones).toHaveLength(2);
+    expect(zones[0]).toHaveTextContent("Peluche");
+    expect(zones[1]).toHaveTextContent("Rocky");
+    await act(async () => {
+      rerender(<FiruappMapView pets={[{ ...pets[1], name: "Rocco" }]} onVisibleZoneCountChange={count} />);
+    });
+    expect(count).toHaveBeenLastCalledWith(1);
+    expect(screen.getByTestId("map-geofence")).toHaveTextContent("Rocco");
+    const requests = (axios.get as jest.Mock).mock.calls.filter(([url]) => url.includes("/geofences/"));
+    expect(requests).toHaveLength(1);
+    expect(requests[0][0]).toMatch(/geofences\/dashboard$/);
+  });
+
+  test("does not overlap batches or apply a deferred response after the layer is hidden", async () => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    (axios.get as jest.Mock).mockImplementation((url: string) =>
+      url.endsWith("/locations") ? Promise.resolve({ data: reports }) : pending);
+    const zones = () => (axios.get as jest.Mock).mock.calls.filter(([url]) => url.includes("/geofences/"));
+    const { rerender } = render(<FiruappMapView pets={pets} />);
+    await screen.findByText("1 pets online");
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(zones()).toHaveLength(1);
+    rerender(<FiruappMapView pets={pets} showGeofences={false} />);
+    expect(zones()[0][1].signal.aborted).toBe(true);
+    await act(async () => {
+      finish({ data: [{ petId: 1, type: "circle", center: reports[0], radius: 100 }] });
+      jest.advanceTimersByTime(30000);
+    });
+    expect(zones()).toHaveLength(1);
+    expect(screen.queryByTestId("map-geofence")).toBeNull();
+  });
+
+  test("a denied refresh removes all zones without starting individual requests", async () => {
+    let allowed = true;
+    (axios.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.endsWith("/locations")) return { data: reports };
+      if (!allowed) throw Object.assign(new Error("forbidden"), { response: { status: 403 } });
+      return { data: [{ petId: 4, type: "circle", center: reports[1], radius: 80 }] };
+    });
+    render(<FiruappMapView pets={pets} />);
+    expect(await screen.findByTestId("map-geofence")).toHaveTextContent("Rocky");
+    allowed = false;
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(screen.queryByTestId("map-geofence")).toBeNull();
+    expect((axios.get as jest.Mock).mock.calls.some(([url]) => /geofences\/\d+$/.test(url))).toBe(false);
+  });
+
+  test("discards cached fixes when access to the location feed is denied", async () => {
+    render(<FiruappMapView pets={pets} />);
+    await screen.findByText("1 pets online");
+    expect(screen.getAllByTestId("map-marker")).toHaveLength(2);
+    (axios.get as jest.Mock).mockRejectedValue({ response: { status: 403 } });
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(screen.queryByTestId("map-marker")).toBeNull();
+  });
+
   test("a mobile marker selects its pet without a Leaflet popup and focuses its coordinates on each tap", async () => {
     const map = { fitBounds: jest.fn(), getZoom: jest.fn(() => 12), getMaxZoom: () => 19, flyTo: jest.fn() };
     (useMap as jest.Mock).mockReturnValue(map);
@@ -180,7 +272,7 @@ describe("GPS connectivity on the map", () => {
     expect(within(screen.getByRole("group", { name: "Controles del mapa" })).getAllByRole("button")).toHaveLength(3);
     (axios.get as jest.Mock).mockClear();
 
-    rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />);
+    await act(async () => { rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />); });
     const trail = await screen.findByTestId("map-route");
     expect(JSON.parse(trail.getAttribute("data-points")!)).toEqual(route.map(p => [p.latitude, p.longitude]));
     expect(screen.getByTestId("map-marker")).toHaveAttribute("data-latitude", String(reports[1].latitude));
@@ -222,7 +314,7 @@ describe("GPS connectivity on the map", () => {
     fireEvent.click(markers[1]);
     expect(onSelectPet).toHaveBeenCalledWith("db-4");
 
-    rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />);
+    await act(async () => { rerender(<FiruappMapView {...props} petDetail selectedPetId="db-4" />); });
     expect(await screen.findByText("Casa")).toBeInTheDocument();
     expect(screen.getByTestId("map-geofence")).toHaveAttribute("data-style", expect.stringContaining('"dashArray":"6 6"'));
     const buttons = within(screen.getByRole("group", { name: "Controles del mapa" })).getAllByRole("button");
@@ -292,7 +384,7 @@ describe("GPS connectivity on the map", () => {
     await screen.findByText("1 pets online");
     (axios.get as jest.Mock).mockImplementation(() => new Promise(() => {}));
 
-    act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(4 * 60 * 1000);
     });
 
@@ -351,11 +443,12 @@ describe("GPS connectivity on the map", () => {
     try {
       setDemoGeofenceEnabled("mock-2", false);
       const { unmount } = open();
+      await act(() => Promise.resolve());
       expect(await screen.findAllByTestId("map-geofence")).toHaveLength(1);
       expect(screen.getAllByTestId("map-marker")).toHaveLength(2);
       unmount();
       setDemoGeofenceEnabled("mock-2", true);
-      open();
+      await act(async () => { open(); });
       expect(await screen.findAllByTestId("map-geofence")).toHaveLength(2);
       expect((axios.get as jest.Mock).mock.calls.some(([url]) => url.includes("/mock-"))).toBe(false);
     } finally {
@@ -389,7 +482,8 @@ describe("GPS connectivity on the map", () => {
   test("hides and restores saved geofences while keeping pet markers visible", async () => {
     (axios.get as jest.Mock).mockImplementation((url: string) => Promise.resolve({
       data: url.endsWith("/api/pets/locations") ? reports : [
-        { id: 1, type: "circle", center: { latitude: 10.97, longitude: -74.79 }, radiusMeters: 200 },
+        { id: 1, petId: 1, type: "CIRCLE", centerLat: 10.97, centerLng: -74.79, radiusMeters: 200 },
+        { id: 2, petId: 4, type: "CIRCLE", centerLat: 10.62, centerLng: -74.92, radiusMeters: 95 },
       ],
     }));
     const onShowGeofencesChange = jest.fn();

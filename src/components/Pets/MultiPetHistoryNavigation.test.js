@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import axios from "axios";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import MultiPetRouteView from "./MultiPetRouteView";
+import MobileNavigation from "../Dashboard/ui/MobileNavigation.tsx";
 
 jest.mock("react-router-dom", () => {
   global.TextEncoder = require("util").TextEncoder;
@@ -47,7 +48,7 @@ test("uses the pet in each mobile history entry when going back and forward", as
     expect(requests.at(-1)).toBe(`/api/pets/${id}/route/range`);
   };
   render(<MemoryRouter initialEntries={["/routes/recent?petId=4"]}>
-    <HistoryControls /><MultiPetRouteView />
+    <HistoryControls /><MultiPetRouteView /><MobileNavigation />
   </MemoryRouter>);
   await expectPet("4");
   fireEvent.change(screen.getByRole("combobox", { name: "Mascota del historial" }), { target: { value: "1" } });

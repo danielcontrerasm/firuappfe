@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { AxiosResponse } from "axios";
 import { buildApiUrl } from "../config/runtime";
 import { normalizePlan, Plan } from "../config/plans.ts";
 
@@ -30,10 +30,25 @@ const normalizeCurrentUser = (value: any): CurrentUserDto => {
   };
 };
 
+// PlanProvider and the dashboard mount together. Share only the in-flight
+// request for the same session, never a cached role or subscription.
+let pendingProfile: { authorization?: string; request: Promise<AxiosResponse> } | undefined;
+
+export const fetchCurrentProfile = () => {
+  const headers = getAuthHeaders();
+  const authorization = headers?.Authorization;
+  if (pendingProfile && pendingProfile.authorization === authorization) return pendingProfile.request;
+
+  const request: Promise<AxiosResponse> = axios.get(buildApiUrl("/api/me"), { headers, timeout: 15000 })
+    .finally(() => {
+      if (pendingProfile?.request === request) pendingProfile = undefined;
+    });
+  pendingProfile = { authorization, request };
+  return request;
+};
+
 export const fetchCurrentUser = async (): Promise<CurrentUserDto> => {
-  const response = await axios.get(buildApiUrl("/api/me"), {
-    headers: getAuthHeaders(),
-  });
+  const response = await fetchCurrentProfile();
   return normalizeCurrentUser(response.data);
 };
 

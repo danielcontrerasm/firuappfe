@@ -209,6 +209,7 @@ const api = async <T = any>(method: string, path: string, data?: unknown): Promi
     url: buildApiUrl(path),
     data,
     headers: authHeaders(),
+    timeout: path.startsWith("/api/dog-walks/") ? 15000 : undefined,
   });
   return response.data as T;
 };
@@ -237,13 +238,22 @@ const readLocalWalkStops = (walkId: number | string): WalkStop[] => {
   }
 };
 
-const saveLocalWalkStops = (walkId: number | string, stops: WalkStop[]) => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(localWalkStopsKey(walkId), JSON.stringify(stops));
-  } catch {
-    // Keep the stop in memory when browser storage is unavailable.
-  }
+type StopSubmission = {
+  clientRequestId: string;
+  note: string;
+  latitude?: number;
+  longitude?: number;
+};
+
+const prepareStop = async (note: string): Promise<StopSubmission> => {
+  const clientRequestId = window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const stop = { note, clientRequestId };
+  if (!navigator.geolocation) return stop;
+  return new Promise(resolve => navigator.geolocation.getCurrentPosition(
+    ({ coords }) => resolve({ ...stop, latitude: coords.latitude, longitude: coords.longitude }),
+    () => resolve(stop),
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 20000 },
+  ));
 };
 
 const statusColor = (status?: string): "success" | "warning" | "error" | "default" | "info" => {
@@ -400,7 +410,7 @@ const DogWalksPage: React.FC = () => {
   const [walkStops, setWalkStops] = useState<WalkStop[]>([]);
   const [stopNote, setStopNote] = useState("");
   const [stopDialogOpen, setStopDialogOpen] = useState(false);
-  const [locallyPausedWalkIds, setLocallyPausedWalkIds] = useState<Record<string, boolean>>({});
+  const pendingStop = useRef<StopSubmission | null>(null);
   const [busy, setBusy] = useState(false);
 
   const isWalker = me?.role === "WALKER";
@@ -508,6 +518,11 @@ const DogWalksPage: React.FC = () => {
     }
   }, []);
 
+  const showWalk = useCallback((walk: DogWalk) => {
+    setSelectedWalk(walk);
+    setDogWalks(current => current.map(item => item.id === walk.id ? walk : item));
+  }, []);
+
   const openWalk = useCallback(async (id: number) => {
     setBusy(true);
     try {
@@ -515,29 +530,26 @@ const DogWalksPage: React.FC = () => {
         api<DogWalk>("GET", `/api/dog-walks/${id}`),
         api<any>("GET", `/api/dog-walks/${id}/positions?page=0&size=2000`),
       ]);
-      setSelectedWalk(walk);
+      showWalk(walk);
       setWalkPositions(extractCollection(positionData));
       setWalkStops([
         ...extractCollection(walk.stops || (walk as any).stopEvents || []),
         ...readLocalWalkStops(walk.id),
       ]);
-      if (walk.status === "PAUSED") {
-        setLocallyPausedWalkIds((current) => ({ ...current, [String(walk.id)]: true }));
-      }
     } catch (walkError) {
       setError(errorMessage(walkError));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [showWalk]);
 
   useEffect(() => {
-    if (!selectedWalk || selectedWalk.status !== "IN_PROGRESS") return undefined;
+    if (busy || !selectedWalk || !["IN_PROGRESS", "PAUSED"].includes(selectedWalk.status)) return undefined;
     const timer = window.setInterval(() => {
       void openWalk(selectedWalk.id);
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [openWalk, selectedWalk]);
+  }, [busy, openWalk, selectedWalk]);
 
   const updateRequestField = (field: keyof RequestForm, value: string) => {
     setRequestForm((current) => ({ ...current, [field]: value }));
@@ -704,92 +716,39 @@ const DogWalksPage: React.FC = () => {
   };
 
   const toggleWalkPause = async () => {
-    if (!selectedWalk) return;
-    const walkId = String(selectedWalk.id);
-    const isPaused = selectedWalk.status === "PAUSED" || locallyPausedWalkIds[walkId] === true;
+    if (!selectedWalk || busy) return;
+    const isPaused = selectedWalk.status === "PAUSED";
     setBusy(true);
+    setError("");
     try {
-      await api("POST", `/api/dog-walks/${selectedWalk.id}/${isPaused ? "resume" : "pause"}`);
-      setLocallyPausedWalkIds((current) => ({ ...current, [walkId]: !isPaused }));
-      setNotice(isPaused ? "Paseo reanudado." : "Paseo pausado.");
-      await openWalk(selectedWalk.id);
-    } catch (pauseError: any) {
-      if (pauseError?.response?.status === 404 || pauseError?.response?.status === 405) {
-        setLocallyPausedWalkIds((current) => ({ ...current, [walkId]: !isPaused }));
-        setNotice(isPaused ? "Paseo reanudado en esta sesión." : "Paseo pausado en esta sesión.");
-      } else {
-        setError(errorMessage(pauseError));
+      const updated = await api<DogWalk>("POST", `/api/dog-walks/${selectedWalk.id}/${isPaused ? "resume" : "pause"}`);
+      if (updated?.id !== selectedWalk.id || updated.status !== (isPaused ? "IN_PROGRESS" : "PAUSED")) {
+        throw new Error("No se pudo confirmar el estado del paseo.");
       }
+      showWalk(updated);
+      setNotice(isPaused ? "Paseo reanudado." : "Paseo pausado.");
+    } catch (pauseError) {
+      setError(errorMessage(pauseError));
     } finally {
       setBusy(false);
     }
   };
 
   const saveWalkStop = async () => {
-    if (!selectedWalk) return;
+    if (!selectedWalk || busy) return;
     const note = stopNote.trim() || "Parada del paseo";
-    const walkId = selectedWalk.id;
-
-    const persistStop = async (position: { latitude?: number; longitude?: number } = {}) => {
-      const payload = {
-        note,
-        ...(position.latitude != null && position.longitude != null
-          ? { latitude: position.latitude, longitude: position.longitude }
-          : {}),
-      };
-
-      try {
-        await api("POST", `/api/dog-walks/${walkId}/stops`, payload);
-      } catch (stopError: any) {
-        if (stopError?.response?.status !== 404 && stopError?.response?.status !== 405) throw stopError;
-        if (position.latitude == null || position.longitude == null) return false;
-        await api("POST", `/api/dog-walks/${walkId}/positions`, {
-          latitude: position.latitude,
-          longitude: position.longitude,
-          eventType: "STOP",
-          note,
-        });
-      }
-      return true;
-    };
-
     setBusy(true);
+    setError("");
     try {
-      let persistedRemotely = false;
-      if (!navigator.geolocation) {
-        persistedRemotely = await persistStop();
-      } else {
-        persistedRemotely = await new Promise<boolean>((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(
-            async (position) => {
-              try {
-                resolve(await persistStop({ latitude: position.coords.latitude, longitude: position.coords.longitude }));
-              } catch (error) {
-                reject(error);
-              }
-            },
-            async () => {
-              try {
-                resolve(await persistStop());
-              } catch (error) {
-                reject(error);
-              }
-            },
-            { enableHighAccuracy: true, timeout: 20000, maximumAge: 15000 },
-          );
-        });
-      }
+      // Retry the exact same stop if the server saved it but the response was lost.
+      if (pendingStop.current?.note !== note) pendingStop.current = await prepareStop(note);
+      const saved = await api<WalkStop>("POST", `/api/dog-walks/${selectedWalk.id}/stops`, pendingStop.current);
+      if (saved?.id == null) throw new Error("No se pudo confirmar la parada.");
+      setWalkStops(current => [...current.filter(stop => stop.id !== saved.id), saved]);
+      pendingStop.current = null;
       setStopDialogOpen(false);
       setStopNote("");
       setNotice("Parada guardada.");
-      if (persistedRemotely) {
-        await openWalk(walkId);
-      } else {
-        const localStop = { id: `local-${Date.now()}`, note, recordedAt: new Date().toISOString() };
-        const localStops = [...readLocalWalkStops(walkId), localStop];
-        saveLocalWalkStops(walkId, localStops);
-        setWalkStops((current) => [...current, localStop]);
-      }
     } catch (stopError) {
       setError(errorMessage(stopError));
     } finally {
@@ -865,7 +824,8 @@ const DogWalksPage: React.FC = () => {
   const requestPanelTitle = isWalker ? "Solicitudes recibidas" : "Mis solicitudes de paseo";
   const showMarketplace = !me || isWalker || isAdmin || canUseCaregiverAccess;
   const visibleWalks = useMemo(() => showMarketplace ? dogWalks : dogWalks.filter(walk => walk.walkRequestId == null && walk.walkerProfileId == null), [dogWalks, showMarketplace]);
-  const selectedWalkIsPaused = Boolean(selectedWalk && (selectedWalk.status === "PAUSED" || locallyPausedWalkIds[String(selectedWalk.id)]));
+  const selectedWalkIsPaused = selectedWalk?.status === "PAUSED";
+  const operationError = error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>;
 
   return (
     <Box sx={{ pb: 4 }}>
@@ -879,7 +839,7 @@ const DogWalksPage: React.FC = () => {
         }
       />
 
-      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
+      {!selectedWalk && operationError}
 
       {hasToken && <Paper component="section" aria-labelledby="direct-walk-title" elevation={0}
         sx={{ p: { xs: 2, md: 2.5 }, mb: 2, borderRadius: 3, border: "1px solid #dbe7f3" }}>
@@ -1043,11 +1003,12 @@ const DogWalksPage: React.FC = () => {
         <DialogActions><Button onClick={() => setSelectedRequest(null)}>Cerrar</Button></DialogActions>
       </Dialog>
 
-      <Dialog open={Boolean(selectedWalk)} onClose={() => setSelectedWalk(null)} fullWidth maxWidth="lg">
+      <Dialog open={Boolean(selectedWalk)} onClose={() => !busy && setSelectedWalk(null)} fullWidth maxWidth="lg">
         <DialogTitle>{selectedWalk ? `Mapa del paseo #${selectedWalk.id}` : "Mapa del paseo"}</DialogTitle>
         <DialogContent dividers>
+          {!stopDialogOpen && operationError}
           {selectedWalk && <Stack spacing={1.5}>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Chip color={statusColor(selectedWalkIsPaused ? "PAUSED" : selectedWalk.status)} label={selectedWalkIsPaused ? "PAUSED" : selectedWalk.status} /><Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center" }}>{[selectedWalk.petName, selectedWalk.walkerName, selectedWalk.ownerName !== selectedWalk.walkerName && selectedWalk.ownerName].filter(Boolean).join(" · ")}</Typography></Stack>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap><Chip color={statusColor(selectedWalk.status)} label={selectedWalk.status} /><Typography variant="body2" color="text.secondary" sx={{ alignSelf: "center" }}>{[selectedWalk.petName, selectedWalk.walkerName, selectedWalk.ownerName !== selectedWalk.walkerName && selectedWalk.ownerName].filter(Boolean).join(" · ")}</Typography></Stack>
             <Typography variant="body2" color="text.secondary">Inicio: {dateTime(selectedWalk.startedAt)} · Última posición: {selectedWalk.lastPosition ? `${selectedWalk.lastPosition.latitude.toFixed(5)}, ${selectedWalk.lastPosition.longitude.toFixed(5)}` : "Sin posiciones aún"}</Typography>
             <WalkMap positions={walkPositions} />
             {walkStops.length > 0 && <Box sx={{ display: "grid", gap: 0.75 }}>
@@ -1063,16 +1024,17 @@ const DogWalksPage: React.FC = () => {
           {selectedWalk && isWalker && selectedWalk.walkerProfileId != null && selectedWalk.walkerProfileId === me?.walkerProfileId && ["IN_PROGRESS", "PAUSED"].includes(selectedWalk.status) && <>
             <Button startIcon={<MyLocationIcon />} onClick={sendPosition} disabled={busy || selectedWalkIsPaused}>Enviar mi posición</Button>
             <Button startIcon={selectedWalkIsPaused ? <StartIcon /> : <PauseCircleOutlineIcon />} onClick={() => void toggleWalkPause()} disabled={busy}>{selectedWalkIsPaused ? "Reanudar" : "Hacer una pausa"}</Button>
-            <Button startIcon={<StopCircleOutlinedIcon />} onClick={() => setStopDialogOpen(true)} disabled={busy}>Registrar parada</Button>
+            <Button startIcon={<StopCircleOutlinedIcon />} onClick={() => { pendingStop.current = null; setError(""); setStopNote(""); setStopDialogOpen(true); }} disabled={busy}>Registrar parada</Button>
             <Button color="error" startIcon={<StopCircleOutlinedIcon />} onClick={() => void completeWalk()} disabled={busy}>Marcar finalizado</Button>
           </>}
-          <Button onClick={() => selectedWalk && void openWalk(selectedWalk.id)} disabled={busy}>Actualizar mapa</Button><Button onClick={() => setSelectedWalk(null)}>Cerrar</Button>
+          <Button onClick={() => selectedWalk && void openWalk(selectedWalk.id)} disabled={busy}>Actualizar mapa</Button><Button onClick={() => setSelectedWalk(null)} disabled={busy}>Cerrar</Button>
         </DialogActions>
       </Dialog>
 
       <Dialog open={stopDialogOpen} onClose={() => !busy && setStopDialogOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>Registrar parada</DialogTitle>
         <DialogContent dividers>
+          {operationError}
           <TextField
             autoFocus
             fullWidth
@@ -1081,6 +1043,8 @@ const DogWalksPage: React.FC = () => {
             label="Nota de la parada"
             placeholder="Agua, descanso, entrega…"
             value={stopNote}
+            disabled={busy}
+            inputProps={{ maxLength: 1000 }}
             onChange={(event) => setStopNote(event.target.value)}
           />
         </DialogContent>

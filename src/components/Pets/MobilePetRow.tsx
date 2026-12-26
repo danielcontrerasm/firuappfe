@@ -11,7 +11,7 @@ import { petRouteHref, petSectionHref } from "./petTrackingLinks.ts";
 interface PetPhotoProps {
   petId: string;
   name: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
 }
 
 export function MobilePetPhoto({ petId, name, imageUrl }: PetPhotoProps) {

@@ -187,7 +187,7 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
           </button>
           {pets.map(pet => (
             <button key={pet.id} type="button" aria-label={pet.name} aria-pressed={selectedPet?.id === pet.id} onClick={() => selectPet(pet.id)}>
-              <span className="firu-picker-photo"><MobilePetPhoto petId={pet.apiId || pet.id} name={pet.name} imageUrl={pet.imageUrl || pet.avatarUrl} /></span>
+              <span className="firu-picker-photo"><MobilePetPhoto petId={pet.apiId || pet.id} name={pet.name} imageUrl={pet.avatarUrl || pet.imageUrl} /></span>
               <span>{pet.name}</span>
             </button>
           ))}
@@ -210,7 +210,7 @@ export default function MobileTrackingDashboard({ pets, locations, onLocationsCh
             <button type="button" className="firu-text-button" onClick={() => onFiltersChange({ petName: "", city: "", neighborhood: "", ownerName: "" })}>Limpiar filtros</button>
             <DashboardControls {...controls} />
           </div>}
-          {pets.map(pet => <MobilePetRow key={pet.id} petId={pet.apiId || pet.id} name={pet.name} imageUrl={pet.imageUrl || pet.avatarUrl}
+          {pets.map(pet => <MobilePetRow key={pet.id} petId={pet.apiId || pet.id} name={pet.name} imageUrl={pet.avatarUrl || pet.imageUrl}
             breed={pet.breed || pet.race} status={pet.status === "lost" ? "lost" : pet.gpsOnline ? "online" : "offline"}
             battery={pet.battery} onClick={() => selectPet(pet.id)} />)}
           {!pets.length && <p className="firu-overview-empty">No hay mascotas para mostrar. <Link to="/pets">Gestionar mascotas</Link></p>}

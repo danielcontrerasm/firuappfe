@@ -112,10 +112,9 @@ test("shows an old report as offline and counts only recent GPS reports", async 
   render(<FiruappDashboard />);
   await screen.findByText("Perímetro Urbano Barranquilla · Carrera 30");
 
-  expect(screen.getByText("OFFLINE")).toBeInTheDocument();
-  expect(screen.getByText("Offline")).toBeInTheDocument();
+  expect(screen.getAllByText("OFFLINE")).toHaveLength(2);
   expect(screen.queryByText("LIVE")).not.toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "GPS Online" })).getByText("1")).toBeInTheDocument();
+  expect(within(screen.getByRole("group", { name: "GPS online" })).getByText("1")).toBeInTheDocument();
   expectBothPetsOnMap();
 
   fireEvent.click(screen.getByRole("button", { name: "Select Rocky" }));
@@ -125,8 +124,8 @@ test("shows an old report as offline and counts only recent GPS reports", async 
     jest.advanceTimersByTime(4 * 60 * 1000);
   });
 
-  expect(screen.getByText("OFFLINE")).toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "GPS Online" })).getByText("0")).toBeInTheDocument();
+  expect(screen.getAllByText("OFFLINE")).toHaveLength(2);
+  expect(within(screen.getByRole("group", { name: "GPS online" })).getByText("0")).toBeInTheDocument();
   expectBothPetsOnMap();
 });
 
@@ -142,14 +141,14 @@ test("keeps lost status separate from GPS connectivity", async () => {
 
   expect(screen.getByText("LOST")).toBeInTheDocument();
   expect(screen.getByText("ONLINE")).toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "GPS Online" })).getByText("1")).toBeInTheDocument();
+  expect(within(screen.getByRole("group", { name: "GPS online" })).getByText("1")).toBeInTheDocument();
 
   act(() => {
     jest.advanceTimersByTime(4 * 60 * 1000);
   });
 
   expect(screen.getByText("LOST")).toBeInTheDocument();
-  expect(screen.getByText("OFFLINE")).toBeInTheDocument();
+  expect(screen.getAllByText("OFFLINE")).toHaveLength(2);
 });
 
 test("filters by an explicitly chosen GPS city and restores both pets with All cities", async () => {
@@ -300,7 +299,7 @@ test("shows the mobile demo pet online when its safe zone is disabled", async ()
   try {
     setDemoGeofenceEnabled("mock-2", false);
     window.history.replaceState(null, "", "/owner-dashboard?pet=mock-2");
-    render(<FiruappDashboard />);
+    await act(async () => { render(<FiruappDashboard />); });
     const sheet = within(await screen.findByRole("region", { name: "Ubicación de Bella (Demo)" }));
     expect(await sheet.findByText("En línea")).toBeInTheDocument();
     expect(sheet.queryByText("En zona segura")).not.toBeInTheDocument();
@@ -352,7 +351,7 @@ test.each([
   const previousUrl = window.location.href;
   try {
     window.history.replaceState(null, "", `/owner-dashboard?pet=${mapId}`);
-    render(<FiruappDashboard />);
+    await act(async () => { render(<FiruappDashboard />); });
     await screen.findByRole("heading", { name });
     const tools = within(screen.getByRole("navigation", { name: `Seguimiento de ${name}` }));
     expect(tools.getByRole("link", { name: "Historial" })).toHaveAttribute("href", `/routes/recent?petId=${routeId}`);
@@ -360,5 +359,27 @@ test.each([
   } finally {
     window.history.replaceState(null, "", previousUrl);
     restoreMatchMedia();
+  }
+});
+
+test("compact guest access expires even if the previous location is still in the map", async () => {
+  const guest = { id: 2, email: "guest@example.test", role: "USER" };
+  const shared = { id: 1, name: "Peluche", canManage: false, imageUrl: null };
+  let allowed = true;
+  localStorage.setItem("token", `test.${btoa(JSON.stringify(guest))}.test`);
+  (axios.get as jest.Mock).mockImplementation(async (url: string) =>
+    ({ data: url.endsWith("/api/me") ? guest : allowed ? [shared] : [] }));
+  try {
+    render(<FiruappDashboard />);
+    await screen.findByText("Perímetro Urbano Barranquilla · Carrera 30");
+    expect((FiruappMapView as jest.Mock).mock.calls.at(-1)[0].pets).toEqual([
+      expect.objectContaining({ apiId: "1", canManage: false, imageUrl: null }),
+    ]);
+    allowed = false;
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(screen.queryByText("Select Peluche")).toBeNull();
+    expect(screen.queryByText("Perímetro Urbano Barranquilla · Carrera 30")).toBeNull();
+  } finally {
+    localStorage.removeItem("token");
   }
 });

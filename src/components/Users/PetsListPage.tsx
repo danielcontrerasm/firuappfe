@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -21,7 +21,8 @@ import {
   useMediaQuery,
 } from "@mui/material";
 import MobilePetsDirectory from "./MobilePetsDirectory.tsx";
-import { extractPetDtos, normalizePetZone, PetZone, readPetBattery } from "../../services/petData.ts";
+import { normalizePetZone, PetZone, readPetBattery } from "../../services/petData.ts";
+import { fetchPetList } from "../../services/petLists.ts";
 import EntityListPage, { Column } from "./EntityListPage.tsx";
 import { petImageEndpoint, usePetImage } from "../../services/usePetImage.ts";
 import { buildApiUrl, buildAssetUrl } from "../../config/runtime";
@@ -49,7 +50,8 @@ export interface PetRow {
   age: string;
   imei: string;
   terminalId: string;
-  imageUrl?: string;
+  needsEditDetails?: boolean;
+  imageUrl?: string | null;
   status: PetStatus;
   lastSeen: string;
   battery?: number;
@@ -189,7 +191,8 @@ const mapDtoToPetRow = (dto: any, fallback: PetRow = emptyPetDraft): PetRow => (
   zoneStatus: normalizePetZone(dto.zoneStatus ?? dto.status) ?? fallback.zoneStatus,
   reportedAt: dto.lastLocation?.timestamp ?? dto.lastSeenAt ?? dto.lastReportAt ?? fallback.reportedAt,
   battery: readPetBattery(dto) ?? fallback.battery,
-  imageUrl: normalizeImageUrl(getPetImageUrl(dto)) ?? petImageEndpoint(dto.id) ?? fallback.imageUrl,
+  imageUrl: dto.imageUrl === null ? null
+    : normalizeImageUrl(getPetImageUrl(dto)) ?? petImageEndpoint(dto.id) ?? fallback.imageUrl,
   lastSeen: dto.createdAt ? new Date(dto.createdAt).toLocaleDateString() : fallback.lastSeen,
 });
 
@@ -202,7 +205,7 @@ const AuthenticatedPetAvatar = ({
 }: {
   name: string;
   petId?: string | number;
-  imageUrl?: string;
+  imageUrl?: string | null;
   size?: number;
   onStatusChange?: (status: string) => void;
 }) => {
@@ -267,6 +270,7 @@ const columns: Column<PetRow>[] = [
 
 const PetsListPage: React.FC = () => {
   const [pets, setPets] = useState<PetRow[]>([]);
+  const editRequest = useRef<AbortController | null>(null);
   const isMobile = useMediaQuery("(max-width:899.95px)");
   const [editingPet, setEditingPet] = useState<PetRow | null>(null);
   const [creatingPet, setCreatingPet] = useState<PetRow | null>(null);
@@ -308,28 +312,26 @@ const PetsListPage: React.FC = () => {
   };
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const token = localStorage.getItem("token");
+    const current = () => !controller.signal.aborted && token === localStorage.getItem("token");
 
     const fetchPets = async () => {
       setLoadingPets(true);
       try {
-        const token = localStorage.getItem("token");
-        const response = await axios.get(buildApiUrl("/api/pets"), {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
-        const petDtos = extractPetDtos(response.data);
-
-        if (!cancelled) {
-          setPets(petDtos.filter((dto: any) => isAdmin || isOwnedByCurrentUser(dto)).map((dto: any) => mapDtoToPetRow(dto)));
+        const petDtos = await fetchPetList("directory", controller.signal);
+        if (current()) {
+          setPets(petDtos
+            .filter(dto => typeof dto.canManage === "boolean" ? dto.canManage : isAdmin || isOwnedByCurrentUser(dto))
+            .map(dto => ({ ...mapDtoToPetRow(dto), needsEditDetails: typeof dto.canManage === "boolean" })));
         }
-      } catch (error) {
-        console.error("Error fetching pets:", error);
-        if (!cancelled) {
+      } catch {
+        if (current()) {
           setPets([]);
           alert("Failed to load pets from the database.");
         }
       } finally {
-        if (!cancelled) {
+        if (current()) {
           setLoadingPets(false);
         }
       }
@@ -338,9 +340,42 @@ const PetsListPage: React.FC = () => {
     fetchPets();
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      editRequest.current?.abort();
     };
   }, [isAdmin]);
+
+  const handleOpenEdit = async (pet: PetRow) => {
+    editRequest.current?.abort();
+    setPetFeedback(null);
+    setEditImageStatus("");
+    setEditPetImage(null);
+    if (!pet.needsEditDetails) {
+      setEditingPet(pet);
+      return;
+    }
+
+    const controller = new AbortController();
+    editRequest.current = controller;
+    const token = localStorage.getItem("token");
+    const current = () => !controller.signal.aborted && token === localStorage.getItem("token");
+    try {
+      const { data } = await axios.get(buildApiUrl(`/api/pets/${encodeURIComponent(pet.id)}`), {
+        signal: controller.signal,
+        timeout: 15000,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!current()) return;
+      // PUT replaces tracker fields. Never submit a summary or another pet's detail.
+      if (String(data?.id) !== pet.id || data.imei === undefined || data.terminalId === undefined
+        || data.canManage === false || (!isAdmin && !isOwnedByCurrentUser(data))) {
+        throw new Error("Invalid pet detail");
+      }
+      setEditingPet(mapDtoToPetRow(data, pet));
+    } catch {
+      if (current()) setPetFeedback({ severity: "error", message: "No se pudo cargar la mascota para editarla." });
+    }
+  };
 
   const handleSaveEdit = async () => {
     if (!editingPet) return;
@@ -384,9 +419,11 @@ const PetsListPage: React.FC = () => {
           );
 
       setPets((currentPets) =>
-        currentPets.map((pet) =>
-          pet.id === editingPet.id ? mapDtoToPetRow(response.data, editingPet) : pet
-        )
+        currentPets.map((pet) => {
+          if (pet.id !== editingPet.id) return pet;
+          const updated = mapDtoToPetRow(response.data, editingPet);
+          return pet.needsEditDetails ? { ...updated, imei: "", terminalId: "" } : updated;
+        })
       );
       setEditingPet(null);
       setEditPetImage(null);
@@ -425,6 +462,7 @@ const PetsListPage: React.FC = () => {
   };
 
   const handleOpenShare = async (pet: PetRow) => {
+    editRequest.current?.abort();
     setSharePet(pet);
     setShareEmail("");
     setSharedPeople([]);
@@ -502,6 +540,7 @@ const PetsListPage: React.FC = () => {
   };
 
   const handleOpenTemporaryAccess = (pet: PetRow) => {
+    editRequest.current?.abort();
     const next = new URLSearchParams(searchParams);
     next.set("temporaryAccess", pet.id);
     setSearchParams(next);
@@ -678,6 +717,7 @@ const PetsListPage: React.FC = () => {
   };
 
   const handleDeletePet = async (pet: PetRow) => {
+    editRequest.current?.abort();
     setPetFeedback(null);
     try {
       await axios.delete(buildApiUrl(`/api/pets/${pet.id}`), {
@@ -692,8 +732,8 @@ const PetsListPage: React.FC = () => {
   };
 
   const petActions = {
-    onCreate: () => { setCreatingPet(emptyPetDraft); setNewPetImage(null); },
-    onEdit: (pet: PetRow) => { setEditImageStatus(""); setEditPetImage(null); setEditingPet(pet); },
+    onCreate: () => { editRequest.current?.abort(); setCreatingPet(emptyPetDraft); setNewPetImage(null); },
+    onEdit: handleOpenEdit,
     onShare: handleOpenShare,
     onTemporaryAccess: handleOpenTemporaryAccess,
     onDelete: handleDeletePet,

@@ -1,5 +1,6 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import axios from "axios";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   formatAlertDateTime,
   normalizeLiveAlert,
@@ -7,8 +8,11 @@ import {
 } from "./useLiveAlerts";
 
 let mockClientOptions: any;
+let mockDestination: string | undefined;
+const mockDeactivate = jest.fn();
 let mockSubscriptionCallback: ((event: { body: string }) => void) | undefined;
 
+jest.mock("axios", () => ({ get: jest.fn() }));
 jest.mock("sockjs-client", () => jest.fn(() => ({})));
 jest.mock("@stomp/stompjs", () => ({
   Client: class {
@@ -20,12 +24,13 @@ jest.mock("@stomp/stompjs", () => ({
       mockClientOptions?.onConnect?.();
     }
 
-    subscribe(_destination: string, callback: (event: { body: string }) => void) {
+    subscribe(destination: string, callback: (event: { body: string }) => void) {
+      mockDestination = destination;
       mockSubscriptionCallback = callback;
       return { unsubscribe: jest.fn() };
     }
 
-    deactivate() {}
+    deactivate() { mockDeactivate(); }
   },
 }));
 
@@ -49,6 +54,9 @@ beforeEach(() => {
   sessionStorage.clear();
   mockClientOptions = undefined;
   mockSubscriptionCallback = undefined;
+  mockDestination = undefined;
+  mockDeactivate.mockClear();
+  (axios.get as jest.Mock).mockReset();
 });
 
 test("adds the event date directly to geofence alert messages", () => {
@@ -72,6 +80,8 @@ test("only subscribes to the authenticated owner's channel and dismisses alerts"
   await act(async () => Promise.resolve());
 
   expect(mockClientOptions).toBeDefined();
+  expect(mockDestination).toBe("/topic/alerts/42");
+  expect(axios.get).not.toHaveBeenCalled();
   expect(mockSubscriptionCallback).toBeDefined();
 
   act(() => {
@@ -89,6 +99,58 @@ test("only subscribes to the authenticated owner's channel and dismisses alerts"
   fireEvent.click(screen.getByRole("button", { name: "Dismiss first" }));
   expect(screen.getByTestId("messages")).not.toHaveTextContent("Rocky left a geofence");
   expect(JSON.parse(sessionStorage.getItem("firuapp-alerts:42") || "[]")).toHaveLength(0);
+});
+
+test("resolves the numeric topic from /api/me for an email subject and resubscribes after reconnect", async () => {
+  const token = tokenFor({ sub: "owner@example.test" });
+  localStorage.setItem("token", token);
+  (axios.get as jest.Mock).mockResolvedValue({ data: { id: 42 } });
+  render(<AlertProbe />);
+  expect(mockClientOptions).toBeUndefined();
+  await waitFor(() => expect(mockDestination).toBe("/topic/alerts/42"));
+  expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/me$/), expect.objectContaining({
+    headers: { Authorization: `Bearer ${token}` },
+  }));
+  expect(mockClientOptions.connectHeaders.Authorization).toBe(`Bearer ${token}`);
+  act(() => {
+    mockSubscriptionCallback?.({ body: "Luna salió del parque" });
+    mockDestination = undefined;
+    mockClientOptions.onWebSocketClose();
+    mockClientOptions.onConnect();
+  });
+  expect(mockDestination).toBe("/topic/alerts/42");
+  expect(screen.getByText("Luna salió del parque")).toBeInTheDocument();
+  expect(sessionStorage.getItem("firuapp-alerts:owner@example.test")).toBeNull();
+});
+
+test("does not subscribe to an email or use an old profile after a session change", async () => {
+  let resolve: (value: unknown) => void;
+  (axios.get as jest.Mock).mockReturnValue(new Promise(done => { resolve = done; }));
+  localStorage.setItem("token", tokenFor({ sub: "old@example.test" }));
+  render(<AlertProbe />);
+  act(() => {
+    localStorage.setItem("token", tokenFor({ id: 7 }));
+    window.dispatchEvent(new Event("storage"));
+  });
+  await act(async () => { resolve({ data: { id: 42 } }); });
+  expect(mockDestination).toBe("/topic/alerts/7");
+  const previous = mockSubscriptionCallback;
+  act(() => {
+    localStorage.removeItem("token");
+    window.dispatchEvent(new Event("storage"));
+  });
+  expect(mockDeactivate).toHaveBeenCalledTimes(1);
+  act(() => previous?.({ body: "stale" }));
+  expect(screen.getByTestId("messages")).toBeEmptyDOMElement();
+  expect(sessionStorage.getItem("firuapp-alerts:7")).toBe("[]");
+});
+
+test("never opens a channel when the profile request is denied", async () => {
+  localStorage.setItem("token", tokenFor({ sub: "old@example.test" }));
+  (axios.get as jest.Mock).mockRejectedValue({ response: { status: 401 } });
+  render(<AlertProbe />);
+  await act(async () => Promise.resolve());
+  expect(mockClientOptions).toBeUndefined();
 });
 
 test("does not load or subscribe to alerts without an authenticated identity", async () => {

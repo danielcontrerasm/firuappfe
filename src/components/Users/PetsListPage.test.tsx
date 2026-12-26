@@ -1,7 +1,8 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axios from "axios";
 import PetsListPage from "./PetsListPage.tsx";
+import { usePetImage } from "../../services/usePetImage.ts";
 
 jest.mock("react-router-dom", () => {
   const React = require("react");
@@ -10,10 +11,10 @@ jest.mock("react-router-dom", () => {
     useSearchParams: () => React.useState(() => new URLSearchParams(globalThis.location.search)),
   };
 }, { virtual: true });
-jest.mock("axios", () => ({ get: jest.fn() }));
+jest.mock("axios", () => ({ get: jest.fn(), put: jest.fn() }));
 jest.mock("../../services/usePetImage.ts", () => ({
   petImageEndpoint: () => undefined,
-  usePetImage: () => undefined,
+  usePetImage: jest.fn(),
 }));
 
 test("mobile cards show the latest collar report, link to tracking and keep the pet actions", async () => {
@@ -37,6 +38,10 @@ test("mobile cards show the latest collar report, link to tracking and keep the 
   try {
     render(<PetsListPage />);
     const luna = await screen.findByRole("link", { name: "Ver a Luna en el mapa" });
+    expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/pets\/locations$/),
+      expect.objectContaining({ params: { view: "compact" } }));
+    expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/pets$/),
+      expect.objectContaining({ params: { view: "compact", context: "directory" } }));
     const milo = screen.getByRole("link", { name: "Ver a Milo en el mapa" });
     expect(luna).toHaveAttribute("href", "/owner-dashboard?pet=db-1");
     expect(within(luna).getByText("En zona segura")).toBeInTheDocument();
@@ -95,4 +100,65 @@ test("a guest cannot open the invitation dialog from another owner's pet link", 
     localStorage.removeItem("token");
     window.history.replaceState({}, "", "/");
   }
+});
+
+const directoryPet = { id: 7, name: "Luna", age: 3, weight: 12, canManage: true, imageUrl: null };
+const detail = { ...directoryPet, imei: "00123", terminalId: "00456" };
+
+async function editRow(name: string) {
+  const row = await screen.findByRole("row", { name: new RegExp(name) });
+  await act(async () => { fireEvent.click(within(row).getByTestId("EditIcon")); });
+}
+
+test("directory honors canManage and fetches tracker data only for the selected edit", async () => {
+  localStorage.setItem("token", "directory-test");
+  (axios.get as jest.Mock).mockResolvedValueOnce({ data: [directoryPet, { id: 8, name: "Milo", canManage: false }] })
+    .mockResolvedValueOnce({ data: detail });
+  (axios.put as jest.Mock).mockResolvedValueOnce({ data: detail });
+  try {
+    render(<PetsListPage />);
+    expect(await screen.findByText("Luna")).toBeVisible();
+    expect(screen.queryByText("Milo")).toBeNull();
+    expect(usePetImage).toHaveBeenCalledWith("7", null);
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    await editRow("Luna");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(axios.get).toHaveBeenLastCalledWith(expect.stringMatching(/\/api\/pets\/7$/),
+      expect.objectContaining({ headers: { Authorization: "Bearer directory-test" } }));
+    expect(dialog.getByLabelText("IMEI")).toHaveValue("00123");
+    expect(dialog.getByLabelText("Terminal ID")).toHaveValue("00456");
+    fireEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(axios.put).toHaveBeenCalledWith(expect.stringMatching(/\/api\/pets\/7$/),
+      expect.objectContaining({ id: 7, imei: "00123", terminalId: "00456", age: 3, weight: 12 }),
+      expect.objectContaining({ headers: { Authorization: "Bearer directory-test" } })));
+  } finally {
+    localStorage.removeItem("token");
+  }
+});
+
+test.each([
+  ["failed", () => Promise.reject(new Error("Unavailable"))],
+  ["incomplete", () => Promise.resolve({ data: directoryPet })],
+  ["mismatched", () => Promise.resolve({ data: { ...detail, id: 8 } })],
+] as const)("a %s detail request cannot open an editor with missing tracker data", async (_, response) => {
+  (axios.get as jest.Mock).mockResolvedValueOnce({ data: [directoryPet] }).mockImplementationOnce(response);
+  render(<PetsListPage />);
+  await editRow("Luna");
+  expect(await screen.findByText(/No se pudo cargar la mascota para editarla/)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a late detail response cannot replace a newer edit", async () => {
+  let finishFirst!: (value: unknown) => void;
+  const first = new Promise(resolve => { finishFirst = resolve; });
+  const second = { ...directoryPet, id: 8, name: "Milo" };
+  (axios.get as jest.Mock).mockResolvedValueOnce({ data: [directoryPet, second] })
+    .mockReturnValueOnce(first).mockResolvedValueOnce({ data: { ...second, imei: null, terminalId: null } });
+  render(<PetsListPage />);
+  await editRow("Luna");
+  await editRow("Milo");
+  const dialog = within(await screen.findByRole("dialog"));
+  await act(async () => finishFirst({ data: detail }));
+  expect(dialog.getByLabelText("Name")).toHaveValue("Milo");
+  expect(dialog.getByLabelText("IMEI")).toHaveValue("");
 });

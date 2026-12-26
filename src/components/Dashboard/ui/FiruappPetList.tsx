@@ -14,7 +14,6 @@ import {
   Chip,
 } from "@mui/material";
 import axios from "axios";
-import { jwtDecode } from "jwt-decode";
 import AddLocationAltIcon from "@mui/icons-material/AddLocationAlt";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import GroupsIcon from "@mui/icons-material/Groups";
@@ -46,7 +45,7 @@ const getBatteryColor = (battery?: number) => {
 };
 
 const FiruappPetAvatar: React.FC<{ pet: Pet; petStatus: string }> = ({ pet, petStatus }) => {
-  const resolvedSrc = usePetImage(pet.apiId || pet.id, pet.imageUrl || pet.avatarUrl);
+  const resolvedSrc = usePetImage(pet.apiId || pet.id, pet.avatarUrl || pet.imageUrl);
 
   return (
     <Avatar
@@ -95,18 +94,6 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
 
     try {
       const token = localStorage.getItem("token");
-      const decodedToken = token ? jwtDecode<Record<string, any>>(token) : null;
-      console.log("Updating pet status:", {
-        petName: menuPet.name,
-        dashboardId: menuPet.id,
-        apiId: menuPet.apiId,
-        petId,
-        status,
-        endpoint,
-        hasToken: Boolean(token),
-        tokenUserId: decodedToken?.id ?? decodedToken?.userId ?? decodedToken?.sub,
-        tokenRole: decodedToken?.role ?? decodedToken?.authorities,
-      });
       await axios.post(endpoint, {}, { headers: token ? { Authorization: `Bearer ${token}` } : undefined });
       onStatusChange?.(petId, status);
       handleCloseMenu();
@@ -261,6 +248,7 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
               ) : (
                 <>
                   <ListItemText
+                    disableTypography
                     sx={{ minWidth: 0, mr: 1 }}
                     primary={
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
@@ -382,4 +370,4 @@ const FiruappPetsList: React.FC<PetsListProps> = ({ pets, selectedId, onSelect, 
   );
 };
 
-export default FiruappPetsList;
+export default React.memo(FiruappPetsList);

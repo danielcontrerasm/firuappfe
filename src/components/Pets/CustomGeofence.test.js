@@ -4,6 +4,7 @@ import axios from "axios";
 import { useMap, useMapEvents } from "react-leaflet";
 import { useLocation, useSearchParams } from "react-router-dom";
 import CustomGeofence from "./CustomGeofence";
+import MobileNavigation from "../Dashboard/ui/MobileNavigation.tsx";
 
 jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() }));
 jest.mock("react-router-dom", () => ({
@@ -217,7 +218,8 @@ describe("mobile safe zones", () => {
     axios.get.mockImplementation(url => url.endsWith("/api/pets")
       ? new Promise(resolve => { resolvePets = resolve; })
       : Promise.resolve({ data: [home, ...savedGeofences] }));
-    render(<CustomGeofence />);
+    useLocation.mockReturnValue({ pathname: "/geofence", search: "?petId=4" });
+    render(<><CustomGeofence /><MobileNavigation /></>);
     expect(screen.getByRole("combobox")).toHaveValue("4");
     expect(screen.getByRole("link", { name: "Volver al mapa" })).toHaveAttribute("href", "/owner-dashboard?pet=db-4");
     await act(async () => { resolvePets({ data: [...pets, rocky] }); });
