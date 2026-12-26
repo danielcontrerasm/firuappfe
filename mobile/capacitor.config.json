@@ -1,0 +1,9 @@
+{
+  "appId": "com.firuapp.app",
+  "appName": "Firuapp",
+  "webDir": "www",
+  "server": {
+    "hostname": "firuappfe-production.up.railway.app",
+    "androidScheme": "https"
+  }
+}

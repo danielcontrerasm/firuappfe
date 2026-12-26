@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Firuapp</string>
+    <string name="title_activity_main">Firuapp</string>
+    <string name="package_name">com.firuapp.app</string>
+    <string name="custom_url_scheme">com.firuapp.app</string>
+</resources>

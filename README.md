@@ -44,9 +44,46 @@ Your app is ready to be deployed!
 
 See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
 
+## APK Android de Firuapp
+
+Cada `push` a `main` ejecuta [Firuapp Android](.github/workflows/android-apk.yml).
+En GitHub, abre **Actions → Firuapp Android → ejecución → Artifacts** y descarga
+**Firuapp.apk**. También puedes usar **Run workflow** sin subir cambios.
+El archivo queda disponible durante 14 días. No se publica en Google Play.
+
+Es una compilación de prueba (`com.firuapp.app.debug`) firmada con la clave
+temporal de cada máquina de GitHub. Si Android rechaza una actualización por
+diferencia de firma, desinstala la versión de prueba anterior e instala el APK
+nuevo. Esto borra la sesión y los datos locales de esa instalación.
+
+### Reproducir la compilación en local
+
+Desde la raíz, con Node 24, JDK 21 y Android SDK 36 (Build Tools 35.0.0 y 36.0.0),
+configura `JAVA_HOME` y `ANDROID_HOME` y ejecuta en macOS o Linux:
+
+```sh
+npm ci
+npm ci --prefix mobile
+npm --prefix mobile run sync
+cd mobile/android
+./gradlew --no-daemon :app:assembleDebug
+```
+
+El archivo queda en `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
+Para validar una instalación, inicia sesión, abre el mapa y prueba el botón
+de ubicación tanto al aceptar como al rechazar el permiso.
+
+Capacitor empaqueta los archivos de `mobile/www/` dentro del APK. La WebView
+usa el origen HTTPS `firuappfe-production.up.railway.app` permitido por el backend
+para CORS y los enlaces compartidos. La API y SockJS se conectan a
+`https://firuappbe-production.up.railway.app`. Si cambian los dominios, revisa
+[`mobile/capacitor.config.json`](mobile/capacitor.config.json) y
+[`mobile/build-web.mjs`](mobile/build-web.mjs).
+
 ## Railway deployment
 
-This repo root is a React web app. The `mobile/` Expo app is separate and is not what Railway will serve.
+The root React app still builds to `build/`. The Capacitor project in `mobile/` has
+its own dependencies and build output. Railway only needs the root project.
 
 Use these settings for the root app:
 
