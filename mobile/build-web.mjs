@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const api = "https://firuappbe-production.up.railway.app";
@@ -18,8 +17,3 @@ execFileSync(process.execPath, [process.env.npm_execpath, "run", "build"], {
     REACT_APP_WS_URL: api,
   },
 });
-
-// The maps use Leaflet. Omit the unused Google Maps placeholder in the WebView.
-const index = new URL("index.html", www);
-const html = readFileSync(index, "utf8");
-writeFileSync(index, html.replace(/<script\b[^>]*YOUR_GOOGLE_MAPS_API_KEY[^>]*><\/script>/, ""));

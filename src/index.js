@@ -8,6 +8,8 @@ import { ThemeProvider, createTheme } from "@mui/material/styles";
 import "./index.css"; // optional, your global styles
 import "leaflet/dist/leaflet.css";
 import "./App.css"; // optional, your global styles
+// Mobile overrides must follow the map styles even when the route loads later.
+import "./components/Pets/routeMapStyles.css";
 import "./mobile.css";
 startDesktopDashboard();
 

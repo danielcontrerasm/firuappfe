@@ -1,4 +1,5 @@
 // pages/FiruappDashboard.tsx
+import { lazyPage } from "../lazyPage.tsx";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import FiruappSidebar from "./ui/FiruappSidebar.tsx";
@@ -56,7 +57,7 @@ import { normalizePetZone, readPetBattery, PetZone } from "../../services/petDat
 import { useLiveAlerts } from "../../services/useLiveAlerts.ts";
 import "./firuapp-dashboard-theme.css";
 import { DashboardLanguage, getDashboardCopy } from "./ui/dashboardI18n.ts";
-const MobileTrackingDashboard = React.lazy(() => import("./MobileTrackingDashboard.tsx"));
+const MobileTrackingDashboard = lazyPage(() => import("./MobileTrackingDashboard.tsx"));
 
 const GUIDE_PENDING_KEY = "firuapp-guide-pending";
 

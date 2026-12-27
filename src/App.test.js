@@ -50,3 +50,20 @@ test.each([
   expect(calls("/api/pets")[0][1].params).toEqual({ view: "compact", context });
   expect(calls("/api/pets/locations")).toHaveLength(context === "dashboard" ? 1 : 0);
 });
+
+test("a direct visit loads the registration route without a profile request", async () => {
+  axios.get.mockClear();
+  render(<MemoryRouter initialEntries={["/register"]}><App /></MemoryRouter>);
+  expect(await screen.findByText("Crea tu cuenta")).toBeInTheDocument();
+  expect(axios.get).not.toHaveBeenCalled();
+});
+
+jest.mock("./components/Users/VolunteerGroupsPage.tsx", () => {
+  throw new Error("Loading chunk failed");
+});
+
+test("a missing deployment chunk offers a manual reload instead of a blank page", async () => {
+  render(<MemoryRouter initialEntries={["/volunteers"]}><App /></MemoryRouter>);
+  const notice = await screen.findByRole("alert");
+  expect(within(notice).getByRole("button", { name: "Recargar página" })).toBeEnabled();
+});

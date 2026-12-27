@@ -216,7 +216,7 @@ export function useLiveAlerts() {
       socket.activate();
     };
 
-    // The backend issues JWTs with the email as "sub" but publishes by numeric user ID.
+    // A JWT subject can be a username (e.g. demo) or email. The topic needs the numeric profile ID.
     const resolveProfile = async () => {
       try {
         const profile = await fetchCurrentUser();
@@ -229,7 +229,9 @@ export function useLiveAlerts() {
     };
     const id = getAlertOwnerId(claims);
     if (id) connect(id);
-    else if (getCurrentUserEmail(claims)) void resolveProfile();
+    else if (getCurrentUserEmail(claims) || (typeof claims.sub === "string" && claims.sub.trim())) {
+      void resolveProfile();
+    }
 
     return () => {
       disposed = true;

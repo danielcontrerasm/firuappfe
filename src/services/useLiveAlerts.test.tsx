@@ -1,5 +1,6 @@
 import React from "react";
 import axios from "axios";
+import { fetchCurrentUser } from "./currentUser.ts";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   formatAlertDateTime,
@@ -101,13 +102,16 @@ test("only subscribes to the authenticated owner's channel and dismisses alerts"
   expect(JSON.parse(sessionStorage.getItem("firuapp-alerts:42") || "[]")).toHaveLength(0);
 });
 
-test("resolves the numeric topic from /api/me for an email subject and resubscribes after reconnect", async () => {
-  const token = tokenFor({ sub: "owner@example.test" });
+test.each(["owner@example.test", "demo"])("uses the shared /api/me profile for %s and resubscribes after reconnect", async sub => {
+  const token = tokenFor({ sub });
   localStorage.setItem("token", token);
   (axios.get as jest.Mock).mockResolvedValue({ data: { id: 42 } });
+  const profile = fetchCurrentUser();
   render(<AlertProbe />);
   expect(mockClientOptions).toBeUndefined();
   await waitFor(() => expect(mockDestination).toBe("/topic/alerts/42"));
+  await expect(profile).resolves.toMatchObject({ id: 42 });
+  expect(axios.get).toHaveBeenCalledTimes(1);
   expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/me$/), expect.objectContaining({
     headers: { Authorization: `Bearer ${token}` },
   }));
@@ -120,7 +124,7 @@ test("resolves the numeric topic from /api/me for an email subject and resubscri
   });
   expect(mockDestination).toBe("/topic/alerts/42");
   expect(screen.getByText("Luna salió del parque")).toBeInTheDocument();
-  expect(sessionStorage.getItem("firuapp-alerts:owner@example.test")).toBeNull();
+  expect(sessionStorage.getItem(`firuapp-alerts:${sub}`)).toBeNull();
 });
 
 test("does not subscribe to an email or use an old profile after a session change", async () => {
@@ -145,18 +149,54 @@ test("does not subscribe to an email or use an old profile after a session chang
   expect(sessionStorage.getItem("firuapp-alerts:7")).toBe("[]");
 });
 
-test("never opens a channel when the profile request is denied", async () => {
-  localStorage.setItem("token", tokenFor({ sub: "old@example.test" }));
-  (axios.get as jest.Mock).mockRejectedValue({ response: { status: 401 } });
+test.each([401, 403])("does not retry or subscribe if the profile returns %i", async status => {
+  jest.useFakeTimers();
+  try {
+    localStorage.setItem("token", tokenFor({ sub: "demo" }));
+    (axios.get as jest.Mock).mockRejectedValue({ response: { status } });
+    render(<AlertProbe />);
+    await act(async () => Promise.resolve());
+    await act(async () => { jest.advanceTimersByTime(10000); });
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    expect(mockClientOptions).toBeUndefined();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("retries a transient profile error without subscribing to a username", async () => {
+  jest.useFakeTimers();
+  try {
+    localStorage.setItem("token", tokenFor({ sub: "demo" }));
+    (axios.get as jest.Mock)
+      .mockRejectedValueOnce({ response: { status: 503 } })
+      .mockResolvedValueOnce({ data: { id: 42 } });
+    render(<AlertProbe />);
+    await act(async () => Promise.resolve());
+    expect(mockClientOptions).toBeUndefined();
+    await act(async () => { jest.advanceTimersByTime(10000); });
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(mockDestination).toBe("/topic/alerts/42");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([0, -1, 1.5, "demo"])("rejects an invalid profile ID %s", async id => {
+  localStorage.setItem("token", tokenFor({ sub: "demo" }));
+  (axios.get as jest.Mock).mockResolvedValue({ data: { id } });
   render(<AlertProbe />);
   await act(async () => Promise.resolve());
+  expect(axios.get).toHaveBeenCalledTimes(1);
   expect(mockClientOptions).toBeUndefined();
 });
 
-test("does not load or subscribe to alerts without an authenticated identity", async () => {
+test.each([null, "invalid", tokenFor({ sub: " " })])("does not load or subscribe without an identity (%#)", async token => {
+  if (token) localStorage.setItem("token", token);
   render(<AlertProbe />);
   await act(async () => Promise.resolve());
 
+  expect(axios.get).not.toHaveBeenCalled();
   expect(mockClientOptions).toBeUndefined();
   expect(screen.getByTestId("messages")).toBeEmptyDOMElement();
 });

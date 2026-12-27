@@ -1,3 +1,4 @@
+import { lazyPage } from "../lazyPage.tsx";
 import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Avatar } from "@mui/material";
@@ -25,8 +26,8 @@ import { getStoredAuthToken } from "../../services/auth.ts";
 import PetWalkAction from "../Walks/PetWalkAction.tsx";
 import "./mobileTracking.css";
 
-const MobileRouteScreen = React.lazy(() => import("./MobileRouteScreen.tsx"));
-const PetWalkRouteScreen = React.lazy(() => import("../Walks/PetWalkRouteScreen.tsx"));
+const MobileRouteScreen = lazyPage(() => import("./MobileRouteScreen.tsx"));
+const PetWalkRouteScreen = lazyPage(() => import("../Walks/PetWalkRouteScreen.tsx"));
 
 type PetFilters = { city: string; neighborhood: string; ownerName: string; petName: string };
 

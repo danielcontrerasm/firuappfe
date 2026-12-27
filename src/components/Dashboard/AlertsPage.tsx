@@ -1,3 +1,4 @@
+import { lazyPage } from "../lazyPage.tsx";
 import React, { useState } from "react";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -8,7 +9,7 @@ import IconButton from "@mui/material/IconButton";
 import PageHeader from "./ui/PageHeader.tsx";
 import { useLiveAlerts } from "../../services/useLiveAlerts.ts";
 
-const MobileAlertsPage = React.lazy(() => import("./MobileAlertsPage.tsx"));
+const MobileAlertsPage = lazyPage(() => import("./MobileAlertsPage.tsx"));
 
 export default function AlertsPage() {
   const isMobile = useMediaQuery("(max-width:899.95px)");
