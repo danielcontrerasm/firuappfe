@@ -32,6 +32,11 @@ const asStringList = (value: unknown): string[] => {
   return [];
 };
 
+export const watchSession = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+};
+
 export const getStoredAuthToken = (): string | null => {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem("token");

@@ -43,7 +43,7 @@ import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import { usePetImage } from "../../services/usePetImage.ts";
 import { readDashboardPets } from "../../services/dashboardStartup.ts";
 import { accessDenied, PET_PAGE_SIZE } from "../../services/petLists.ts";
-import { fetchCurrentProfile } from "../../services/currentUser.ts";
+import { usePlan } from "../../context/PlanContext.tsx";
 import {
   decodeAuthToken,
   getAuthRoles,
@@ -439,7 +439,7 @@ const FiruappDashboard: React.FC = () => {
   const routeRequested = query.get("view") === "route" || query.has("walk");
   const now = useGpsStatusTime();
   const isMobile = useMediaQuery("(max-width:899.95px)");
-  const [serverIsAdmin, setServerIsAdmin] = useState(false);
+  const { readProfile } = usePlan();
   const canUseDemoData = true;
   const [databasePets, setDatabasePets] = useState<{ pets: Pet[]; includeOtherLocations: boolean } | null>(null);
   const [petLocations, setPetLocations] = useState<DashboardPetLocation[]>([]);
@@ -527,45 +527,30 @@ const FiruappDashboard: React.FC = () => {
   const petListRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) return undefined;
-
-    let cancelled = false;
-    fetchCurrentProfile()
-      .then((response) => {
-        const profile = response.data?.user || response.data;
-        const role = profile?.role || profile?.authority || response.data?.authority;
-        const normalizedRole = String(role || "").replace(/^ROLE[_:\s-]?/i, "").toUpperCase();
-        if (!cancelled && localStorage.getItem("token") === token) {
-          setServerIsAdmin(["ADMIN", "ADMINISTRATOR", "SUPERADMIN", "SUPER_ADMIN"].includes(normalizedRole));
-          setAccountDetails((current) => ({
-            ...current,
-            name: profile?.name || profile?.fullName || profile?.displayName || profile?.username || current.name,
-            email: profile?.email || profile?.mail || current.email,
-            avatarUrl: profile?.avatarUrl || profile?.photoUrl || profile?.imageUrl || profile?.picture || current.avatarUrl,
-            id: profile?.id || profile?.userId || current.id,
-            role: normalizedRole || current.role,
-          }));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setServerIsAdmin(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     const controller = new AbortController();
     const token = localStorage.getItem("token");
     const current = () => !controller.signal.aborted && token === localStorage.getItem("token");
     let refreshTimer: number;
 
+    const admin = token ? readProfile().then(profile => {
+      if (!current()) return false;
+      setAccountDetails(previous => ({
+        ...previous,
+        name: profile.name || previous.name,
+        email: profile.email || previous.email,
+        avatarUrl: profile.avatarUrl || previous.avatarUrl,
+        id: profile.id ? String(profile.id) : previous.id,
+        role: profile.role || previous.role,
+      }));
+      return ["ADMIN", "ADMINISTRATOR", "SUPERADMIN", "SUPER_ADMIN"].includes(profile.role);
+    }).catch(() => false) : false;
+
     const load = async () => {
       try {
         const rows = await readDashboardPets(controller.signal);
+        // Only legacy rows need a profile to determine access. A late profile
+        // must never restart the list request or override explicit permissions.
+        const serverIsAdmin = rows.some(dto => typeof dto?.canManage !== "boolean") && await admin;
         if (!current()) return;
         const pets = rows.flatMap(dto => {
           if (dto?.id == null) return [];
@@ -589,7 +574,7 @@ const FiruappDashboard: React.FC = () => {
       controller.abort();
       window.clearTimeout(refreshTimer);
     };
-  }, [serverIsAdmin]);
+  }, [readProfile]);
 
   const latestLocationByPetId = useMemo(() => {
     const latest = new Map<string, DashboardPetLocation>();

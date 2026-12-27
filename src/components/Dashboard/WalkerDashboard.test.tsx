@@ -4,7 +4,11 @@ import axios from "axios";
 import WalkerDashboard from "./WalkerDashboard.tsx";
 
 jest.mock("react-router-dom", () => ({ useNavigate: () => jest.fn() }), { virtual: true });
-jest.mock("axios", () => jest.fn());
+jest.mock("axios", () => Object.assign(jest.fn(), { get: jest.fn() }));
+
+beforeEach(() => {
+  (axios.get as jest.Mock).mockResolvedValue({ data: { id: 3, role: "WALKER" } });
+});
 jest.mock("react-leaflet", () => ({
   MapContainer: () => null, TileLayer: () => null, CircleMarker: () => null, Popup: () => null, Polyline: () => null,
 }));

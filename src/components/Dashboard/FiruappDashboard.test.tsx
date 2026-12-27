@@ -299,7 +299,8 @@ test("shows the mobile demo pet online when its safe zone is disabled", async ()
   try {
     setDemoGeofenceEnabled("mock-2", false);
     window.history.replaceState(null, "", "/owner-dashboard?pet=mock-2");
-    await act(async () => { render(<FiruappDashboard />); });
+    render(<FiruappDashboard />);
+    await screen.findByText("Select Peluche");
     const sheet = within(await screen.findByRole("region", { name: "Ubicación de Bella (Demo)" }));
     expect(await sheet.findByText("En línea")).toBeInTheDocument();
     expect(sheet.queryByText("En zona segura")).not.toBeInTheDocument();
@@ -351,7 +352,8 @@ test.each([
   const previousUrl = window.location.href;
   try {
     window.history.replaceState(null, "", `/owner-dashboard?pet=${mapId}`);
-    await act(async () => { render(<FiruappDashboard />); });
+    render(<FiruappDashboard />);
+    await screen.findByText("Select Peluche");
     await screen.findByRole("heading", { name });
     const tools = within(screen.getByRole("navigation", { name: `Seguimiento de ${name}` }));
     expect(tools.getByRole("link", { name: "Historial" })).toHaveAttribute("href", `/routes/recent?petId=${routeId}`);
@@ -379,6 +381,25 @@ test("compact guest access expires even if the previous location is still in the
     await act(async () => { jest.advanceTimersByTime(30000); });
     expect(screen.queryByText("Select Peluche")).toBeNull();
     expect(screen.queryByText("Perímetro Urbano Barranquilla · Carrera 30")).toBeNull();
+  } finally {
+    localStorage.removeItem("token");
+  }
+});
+
+test("late admin profile preserves explicit restrictions without fetching the directory twice", async () => {
+  localStorage.setItem("token", "admin");
+  let finish!: () => void;
+  const profile = new Promise(resolve => { finish = () => resolve({ data: { id: 42, role: "ADMIN" } }); });
+  const rows = [{ id: 1, name: "Peluche", canManage: false }, { id: 4, name: "Rocky", ownerId: 7 }];
+  const get = axios.get as jest.Mock;
+  get.mockImplementation(async url => url.endsWith("/api/me") ? profile : { data: rows });
+  try {
+    render(<FiruappDashboard />);
+    await act(async () => { finish(); });
+    expectBothPetsOnMap();
+    const listed = (FiruappMapView as jest.Mock).mock.calls.at(-1)[0].pets;
+    expect(listed.map((pet: any) => pet.canManage)).toEqual([false, true]);
+    expect(get.mock.calls.filter(([url]) => url.endsWith("/api/pets"))).toHaveLength(1);
   } finally {
     localStorage.removeItem("token");
   }

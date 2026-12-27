@@ -15,6 +15,7 @@ import ContentPasteSearchIcon from "@mui/icons-material/ContentPasteSearch";
 import FiruBrand from "./FiruBrand.tsx";
 import { firuColors } from "./FiruappStyles.ts";
 import { isCurrentUserAdmin } from "../../../services/auth.ts";
+import { startDesktopDashboard } from "../../../services/dashboardStartup.ts";
 import { usePlan } from "../../../context/PlanContext.tsx";
 import { DashboardCopy, DashboardLanguage, getDashboardCopy } from "./dashboardI18n.ts";
 
@@ -50,7 +51,24 @@ const FiruappSidebar: React.FC<SidebarProps & { copy?: DashboardCopy; language?:
     navigate("/login", { replace: true });
   };
 
-  const handleNavigate = (section?: SidebarProps["current"]) => {
+  React.useEffect(() => {
+    const onPopState = () => {
+      // Changing the selected pet keeps the same dashboard and its polling.
+      if (location.pathname === "/owner-dashboard" && location.pathname === window.location.pathname) return;
+      startDesktopDashboard();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [location.pathname]);
+
+  const handleNavigate = (event: React.MouseEvent, section?: SidebarProps["current"]) => {
+    const link = event.currentTarget;
+    // RouterLink pushes the URL before React commits, even on a double click.
+    if (link instanceof HTMLAnchorElement && window.location.pathname !== link.pathname &&
+        !event.defaultPrevented && event.button === 0 && (!link.target || link.target === "_self") &&
+        !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      startDesktopDashboard(link);
+    }
     if (section) onChange?.(section);
   };
 
@@ -92,7 +110,7 @@ const FiruappSidebar: React.FC<SidebarProps & { copy?: DashboardCopy; language?:
               to={item.to}
               key={item.label}
               startIcon={<Icon />}
-              onClick={() => handleNavigate(item.section)}
+              onClick={(event) => handleNavigate(event, item.section)}
               sx={{
                 minHeight: 49,
                 justifyContent: "flex-start",

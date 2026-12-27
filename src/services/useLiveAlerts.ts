@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
-import { decodeAuthToken, getCurrentUserEmail, getCurrentUserId, getStoredAuthToken } from "./auth.ts";
-import { fetchCurrentUser } from "./currentUser.ts";
+import { decodeAuthToken, getCurrentUserEmail, getCurrentUserId, getStoredAuthToken, watchSession } from "./auth.ts";
+import { usePlan } from "../context/PlanContext.tsx";
 import { buildWsUrl } from "../config/runtime";
 
 export interface LiveAlert {
@@ -28,11 +28,6 @@ export const getAlertOwnerId = (claims: AlertPayload) => {
   const candidates = [claims.ownerId, claims.owner_id, claims.owner?.id, getCurrentUserId(claims)];
   const id = candidates.find(value => /^[1-9]\d*$/.test(String(value ?? "").trim()));
   return id == null ? undefined : String(id).trim();
-};
-
-const watchSession = (notify: () => void) => {
-  window.addEventListener("storage", notify);
-  return () => window.removeEventListener("storage", notify);
 };
 
 const getPayloadOwnerId = (payload: AlertPayload) =>
@@ -170,6 +165,7 @@ type AlertSession = {
 };
 
 export function useLiveAlerts() {
+  const { readProfile } = usePlan();
   const token = useSyncExternalStore(watchSession, getStoredAuthToken, () => null);
   const claims = useMemo(() => decodeAuthToken(token), [token]);
   const [session, setSession] = useState<AlertSession>();
@@ -219,7 +215,7 @@ export function useLiveAlerts() {
     // A JWT subject can be a username (e.g. demo) or email. The topic needs the numeric profile ID.
     const resolveProfile = async () => {
       try {
-        const profile = await fetchCurrentUser();
+        const profile = await readProfile();
         if (current() && Number.isSafeInteger(profile.id) && profile.id > 0) connect(String(profile.id));
       } catch (error: any) {
         if (current() && ![401, 403].includes(error?.response?.status)) {
@@ -238,7 +234,7 @@ export function useLiveAlerts() {
       window.clearTimeout(retry);
       void client?.deactivate();
     };
-  }, [token, claims]);
+  }, [token, claims, readProfile]);
 
   const ownerId = active?.ownerId;
   const alerts = active?.alerts;

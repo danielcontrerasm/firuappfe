@@ -20,6 +20,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import { usePlan } from "../../context/PlanContext.tsx";
 import { useNavigate } from "react-router-dom";
 import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import AddIcon from "@mui/icons-material/Add";
@@ -100,11 +101,6 @@ type RoutePoint = {
 type AvailabilitySlot = {
   time: string;
   status: "Disponible" | "Ocupado" | "Reservado";
-};
-
-type CurrentUser = {
-  name?: string;
-  role?: string;
 };
 
 const demoRequests: WalkerRequest[] = [
@@ -421,6 +417,7 @@ const availabilityClass = (status: AvailabilitySlot["status"]) => {
 };
 
 const WalkerDashboard: React.FC = () => {
+  const { readProfile } = usePlan();
   const navigate = useNavigate();
   const usingDemoView = typeof window === "undefined" || !window.localStorage.getItem("token");
   const [requests, setRequests] = useState<WalkerRequest[]>(demoRequests);
@@ -494,7 +491,7 @@ const WalkerDashboard: React.FC = () => {
     if (typeof window === "undefined" || !window.localStorage.getItem("token")) return;
     setLoading(true);
     const [meResult, requestResult, walkResult, profileResult, petResult] = await Promise.allSettled([
-      api<CurrentUser>("GET", "/api/me"),
+      readProfile(),
       api<any>("GET", "/api/walk-requests?page=0&size=100"),
       api<any>("GET", "/api/dog-walks?page=0&size=100"),
       api<any>("GET", "/api/walkers/me"),
@@ -542,7 +539,7 @@ const WalkerDashboard: React.FC = () => {
       }
     }
     setLoading(false);
-  }, []);
+  }, [readProfile]);
 
   useEffect(() => {
     void loadRemoteData();

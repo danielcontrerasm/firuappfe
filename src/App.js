@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import React, { Suspense, useSyncExternalStore } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { lazyPage } from "./components/lazyPage.tsx";
 import Login from "./components/Auth/Login";
@@ -6,7 +6,7 @@ import WelcomeScreen from "./components/Auth/WelcomeScreen";
 import DashboardLayout from "./components/Dashboard/DashboardLayout";
 import FiruappDashboard from "./components/Dashboard/FiruappDashboard.tsx";
 import PetsListPage from "./components/Users/PetsListPage.tsx";
-import { isCurrentUserAdmin } from "./services/auth.ts";
+import { getStoredAuthToken, isCurrentUserAdmin, watchSession } from "./services/auth.ts";
 import { PlanProvider, usePlan } from "./context/PlanContext.tsx";
 import MobileNavigation from "./components/Dashboard/ui/MobileNavigation.tsx";
 
@@ -48,9 +48,16 @@ function AppNavigation() {
   return <MobileNavigation />;
 }
 
+function Session({ children }) {
+  // Logout in this tab navigates without a storage event. Other tabs notify us directly.
+  useLocation();
+  const token = useSyncExternalStore(watchSession, getStoredAuthToken, () => null);
+  return <PlanProvider key={token}>{children}</PlanProvider>;
+}
+
 function App() {
   return (
-    <PlanProvider>
+    <Session>
       <Suspense fallback={<div role="status" aria-busy="true">Cargando…</div>}>
         <Routes>
           {/* Default routes */}
@@ -84,7 +91,7 @@ function App() {
         </Routes>
       </Suspense>
       <AppNavigation />
-    </PlanProvider>
+    </Session>
   );
 }
 

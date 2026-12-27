@@ -35,20 +35,10 @@ import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, useMap } from "
 import L from "leaflet";
 import { buildApiUrl } from "../../config/runtime";
 import { isCurrentUserAdmin } from "../../services/auth.ts";
+import { CurrentUserDto } from "../../services/currentUser.ts";
 import { usePlan } from "../../context/PlanContext.tsx";
 import PageHeader from "../Dashboard/ui/PageHeader.tsx";
 import PetWalkAction from "./PetWalkAction.tsx";
-
-type UserRole = "USER" | "ADMIN" | "WALKER" | string;
-
-type CurrentUser = {
-  id: number;
-  name: string;
-  email: string;
-  phone?: string;
-  role: UserRole;
-  walkerProfileId?: number | null;
-};
 
 type Walker = {
   id: number;
@@ -381,7 +371,7 @@ const DogWalkCard: React.FC<{ walk: DogWalk; onOpen: (id: number) => void }> = (
 );
 
 const DogWalksPage: React.FC = () => {
-  const [me, setMe] = useState<CurrentUser | null>(null);
+  const [me, setMe] = useState<CurrentUserDto | null>(null);
   const [walkers, setWalkers] = useState<Walker[]>([]);
   const [pets, setPets] = useState<PetOption[]>([]);
   const [directPetId, setDirectPetId] = useState("");
@@ -416,7 +406,7 @@ const DogWalksPage: React.FC = () => {
   const isWalker = me?.role === "WALKER";
   const isAdmin = me?.role === "ADMIN" || isCurrentUserAdmin();
   const hasToken = typeof window !== "undefined" && Boolean(window.localStorage.getItem("token"));
-  const { canUseCaregiverAccess, plan } = usePlan();
+  const { canUseCaregiverAccess, plan, readProfile } = usePlan();
   const directPet = pets.find(pet => String(pet.id) === directPetId) ?? pets[0];
 
   const loadPets = useCallback(async () => {
@@ -443,14 +433,19 @@ const DogWalksPage: React.FC = () => {
     }
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (refreshProfile = false) => {
     setLoading(true);
     setError("");
     try {
-      const publicWalkers = await api<any>("GET", "/api/public/walkers?page=0&size=50");
-      setWalkers(extractCollection(publicWalkers));
-
-      if (!hasToken) {
+      const [directory, profile] = await Promise.allSettled([
+        api<any>("GET", "/api/public/walkers?page=0&size=50"),
+        hasToken ? readProfile(refreshProfile) : null,
+      ]);
+      if (directory.status === "rejected") throw directory.reason;
+      setWalkers(extractCollection(directory.value));
+      if (profile.status === "rejected") throw profile.reason;
+      const current = profile.value;
+      if (!current) {
         setMe(null);
         setPets([]);
         setRequests([]);
@@ -458,7 +453,6 @@ const DogWalksPage: React.FC = () => {
         return;
       }
 
-      const current = await api<CurrentUser>("GET", "/api/me");
       setMe(current);
       const [requestData] = await Promise.all([
         api<any>("GET", "/api/walk-requests?page=0&size=100"),
@@ -490,7 +484,7 @@ const DogWalksPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [hasToken, refreshWalks]);
+  }, [hasToken, refreshWalks, readProfile]);
 
   useEffect(() => {
     void loadPets();
@@ -609,7 +603,7 @@ const DogWalksPage: React.FC = () => {
       setApplicationForm(defaultApplicationForm);
       setApplicationOpen(false);
       setNotice("Postulación enviada. Un administrador debe aprobar tu perfil.");
-      await loadData();
+      await loadData(true);
     } catch (applicationError) {
       setError(errorMessage(applicationError));
     } finally {
@@ -782,7 +776,7 @@ const DogWalksPage: React.FC = () => {
       });
       setAdminForm(defaultAdminForm);
       setNotice("Paseador registrado.");
-      await loadData();
+      await loadData(true);
     } catch (adminError) {
       setError(errorMessage(adminError));
     } finally {
@@ -813,7 +807,7 @@ const DogWalksPage: React.FC = () => {
         });
       }
       setNotice(action === "delete" ? "Paseador eliminado." : "Perfil de paseador actualizado.");
-      await loadData();
+      await loadData(true);
     } catch (adminError) {
       setError(errorMessage(adminError));
     } finally {
@@ -834,7 +828,7 @@ const DogWalksPage: React.FC = () => {
         action={
           <Stack direction="row" spacing={1} alignItems="center">
             {!me && <Chip size="small" label="Marketplace público" color="info" />}
-            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => { void loadData(); void loadPets(); }} disabled={loading}>Actualizar</Button>
+            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={() => { void loadData(true); void loadPets(); }} disabled={loading}>Actualizar</Button>
           </Stack>
         }
       />

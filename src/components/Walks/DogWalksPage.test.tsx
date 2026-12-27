@@ -15,11 +15,13 @@ test("a basic account can select its temporarily accessible pet and start the wa
   const token = `header.${window.btoa(JSON.stringify({ id: 42 }))}.signature`;
   localStorage.setItem("token", token);
   (axios as unknown as jest.Mock).mockImplementation(async ({ url }) => {
-    if (url.endsWith("/api/me")) return { data: { id: 42, role: "USER", plan: "BASIC" } };
     if (url.endsWith("/api/pets")) return { data: [{ id: 1, name: "Luna" }, { id: 8, name: "Rocky", ownerId: 7 }] };
     return { data: [] };
   });
-  (axios.get as jest.Mock).mockResolvedValue({ data: { walkId: null, startedAt: null, canFinish: false } });
+  (axios.get as jest.Mock).mockImplementation(async url => ({
+    data: url.endsWith("/api/me") ? { id: 42, role: "USER", plan: "BASIC" }
+      : { walkId: null, startedAt: null, canFinish: false },
+  }));
   (axios.post as jest.Mock).mockResolvedValue({ data: { walkId: 100, startedAt: new Date().toISOString(), canFinish: true } });
 
   try {
@@ -48,10 +50,10 @@ describe("paseos de un paseador", () => {
     localStorage.setItem("token", "walker-token");
     state = walk;
     change.mockReset();
+    (axios.get as jest.Mock).mockResolvedValue({ data: { id: 3, role: "WALKER", walkerProfileId: 4 } });
     (axios as unknown as jest.Mock).mockImplementation(async ({ method, url, data, headers }) => {
       const path = new URL(url).pathname;
       if (method === "POST") return { data: await change(path, data, headers) };
-      if (path === "/api/me") return { data: { role: "WALKER", walkerProfileId: 4 } };
       if (path === "/api/dog-walks") return { data: [state] };
       if (path === "/api/dog-walks/12") return { data: state };
       return { data: [] };
@@ -117,4 +119,13 @@ describe("paseos de un paseador", () => {
     expect(change.mock.calls[0][1]).toEqual({ clientRequestId: expect.any(String), note: "Agua" });
     expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
   });
+});
+
+test("guests can browse walkers without any profile request", async () => {
+  localStorage.removeItem("token");
+  (axios as unknown as jest.Mock).mockResolvedValue({ data: [{ id: 5, name: "Paseador público" }] });
+  render(<DogWalksPage />);
+  expect(await screen.findByText("Paseador público")).toBeInTheDocument();
+  expect(axios.get).not.toHaveBeenCalled();
+  expect(axios).toHaveBeenCalledTimes(1);
 });

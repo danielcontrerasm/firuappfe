@@ -20,6 +20,7 @@ import EntityListPage, { Column } from "./EntityListPage.tsx";
 import { buildApiUrl } from "../../config/runtime";
 import { getStoredAuthToken } from "../../services/auth.ts";
 import { getApiErrorMessage, normalizePlan, Plan, PLAN_ORDER, getPlanLabel } from "../../config/plans.ts";
+import { usePlan } from "../../context/PlanContext.tsx";
 import { updateUserPlan } from "../../services/currentUser.ts";
 
 type UserRole = "OWNER" | "WALKER" | "ADMIN";
@@ -50,10 +51,11 @@ const mapUserRow = (value: any, index: number): UserRow => ({
 });
 
 const UsersListPage: React.FC = () => {
+  const { user, readProfile } = usePlan();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ severity: "success" | "error" | "info"; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ severity: "success" | "error" | "info" | "warning"; message: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -95,6 +97,12 @@ const UsersListPage: React.FC = () => {
     setFeedback(null);
     try {
       const result = await updateUserPlan(row.id, plan);
+      if (user?.id === result.userId) {
+        // A background reload preserves the open admin screen and its filters.
+        void readProfile(true).catch(() => setFeedback({
+          severity: "warning", message: "Plan guardado. No se pudo actualizar tu perfil.",
+        }));
+      }
       setUsers((current) => current.map((user) => user.id === row.id ? { ...user, plan: result.plan } : user));
       setFeedback({ severity: "success", message: `El plan de ${row.name} ahora es ${getPlanLabel(result.plan)}.` });
     } catch (error) {

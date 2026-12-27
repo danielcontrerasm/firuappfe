@@ -8,7 +8,7 @@ import {
   isAdminClaims,
 } from "../services/auth.ts";
 import { PLAN_LIMITS, Plan, PlanLimits, normalizePlan } from "../config/plans.ts";
-import { CurrentUserDto, fetchCurrentUser } from "../services/currentUser.ts";
+import { createProfileReader, CurrentUserDto, fetchCurrentUser } from "../services/currentUser.ts";
 
 type PlanContextValue = {
   user: CurrentUserDto | null;
@@ -16,6 +16,7 @@ type PlanContextValue = {
   limits: PlanLimits;
   isAdmin: boolean;
   loading: boolean;
+  readProfile: typeof fetchCurrentUser;
   refresh: () => Promise<CurrentUserDto | null>;
   canExportReports: boolean;
   canUseCaregiverAccess: boolean;
@@ -38,6 +39,7 @@ const fallbackPlanContext: PlanContextValue = {
   limits: PLAN_LIMITS.BASIC,
   isAdmin: false,
   loading: false,
+  readProfile: fetchCurrentUser,
   refresh: async () => null,
   canExportReports: false,
   canUseCaregiverAccess: false,
@@ -76,6 +78,7 @@ export const PlanProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
   const [user, setUser] = useState<CurrentUserDto | null>(() => getTokenFallbackUser());
   const [loading, setLoading] = useState(Boolean(token));
 
+  const [readProfile] = useState(() => createProfileReader(30_000, setUser));
   const refresh = useCallback(async () => {
     if (!getStoredAuthToken()) {
       setUser(null);
@@ -85,9 +88,7 @@ export const PlanProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
 
     setLoading(true);
     try {
-      const currentUser = await fetchCurrentUser();
-      setUser(currentUser);
-      return currentUser;
+      return await readProfile(true);
     } catch (error) {
       console.warn("Could not load /api/me; using the authenticated token claims.", error);
       const fallback = getTokenFallbackUser();
@@ -96,7 +97,7 @@ export const PlanProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [readProfile]);
 
   useEffect(() => {
     if (token) refresh();
@@ -118,11 +119,12 @@ export const PlanProvider: React.FC<React.PropsWithChildren> = ({ children }) =>
     limits,
     isAdmin,
     loading,
+    readProfile,
     refresh,
     canExportReports: isAdmin || limits.canExportReports,
     canUseCaregiverAccess: isAdmin || plan !== "BASIC",
     hasRecurringCaregiverSchedule: isAdmin || plan === "PREMIUM",
-  }), [isAdmin, limits, loading, plan, refresh, user]);
+  }), [isAdmin, limits, loading, plan, readProfile, refresh, user]);
 
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;
 };

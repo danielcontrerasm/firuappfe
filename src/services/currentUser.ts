@@ -1,4 +1,4 @@
-import axios, { AxiosResponse } from "axios";
+import axios from "axios";
 import { buildApiUrl } from "../config/runtime";
 import { normalizePlan, Plan } from "../config/plans.ts";
 
@@ -7,6 +7,7 @@ export type CurrentUserDto = {
   name: string;
   email: string;
   phone?: string;
+  avatarUrl?: string;
   role: "USER" | "WALKER" | "ADMIN" | string;
   plan: Plan;
   walkerProfileId?: number;
@@ -24,33 +25,61 @@ const normalizeCurrentUser = (value: any): CurrentUserDto => {
     name: dto.name ?? dto.fullName ?? dto.displayName ?? dto.username ?? "",
     email: dto.email ?? dto.mail ?? "",
     phone: dto.phone ?? dto.phoneNumber,
-    role: String(dto.role ?? dto.authority ?? "USER").replace(/^ROLE[_:\s-]?/i, "").toUpperCase(),
+    avatarUrl: dto.avatarUrl || dto.photoUrl || dto.imageUrl || dto.picture,
+    role: String(dto.role || dto.authority || value?.authority || "USER").replace(/^ROLE[_:\s-]?/i, "").toUpperCase(),
     plan: normalizePlan(dto.plan),
     walkerProfileId: dto.walkerProfileId == null ? undefined : Number(dto.walkerProfileId),
   };
 };
 
-// PlanProvider and the dashboard mount together. Share only the in-flight
-// request for the same session, never a cached role or subscription.
-let pendingProfile: { authorization?: string; request: Promise<AxiosResponse> } | undefined;
+// One reader per mounted session. Keep only the normalized profile, never
+// an Axios response or fallback claims. A manual refresh still joins an ongoing GET.
+export function createProfileReader(maxAgeMs: number, onProfile?: (user: CurrentUserDto) => void) {
+  let entry: {
+    authorization: string;
+    pending?: Promise<CurrentUserDto>;
+    user?: CurrentUserDto;
+    expires: number;
+  } | undefined;
 
-export const fetchCurrentProfile = () => {
-  const headers = getAuthHeaders();
-  const authorization = headers?.Authorization;
-  if (pendingProfile && pendingProfile.authorization === authorization) return pendingProfile.request;
+  return function readProfile(refresh = false): Promise<CurrentUserDto> {
+    const headers = getAuthHeaders();
+    const authorization = headers?.Authorization;
+    if (!authorization) {
+      entry = undefined;
+      return Promise.reject(new Error("Missing session"));
+    }
+    if (entry?.authorization === authorization) {
+      if (entry.pending) return entry.pending;
+      const remaining = entry.expires - Date.now();
+      if (!refresh && entry.user && remaining > 0 && remaining <= maxAgeMs) return Promise.resolve(entry.user);
+    }
 
-  const request: Promise<AxiosResponse> = axios.get(buildApiUrl("/api/me"), { headers, timeout: 15000 })
-    .finally(() => {
-      if (pendingProfile?.request === request) pendingProfile = undefined;
-    });
-  pendingProfile = { authorization, request };
-  return request;
-};
+    const current: NonNullable<typeof entry> = { authorization, expires: 0 };
+    entry = current;
+    current.pending = axios.get(buildApiUrl("/api/me"), { headers, timeout: 15000 })
+      .then(response => {
+        if (current !== entry || getAuthHeaders()?.Authorization !== authorization) {
+          throw new Error("Session changed");
+        }
+        const user = normalizeCurrentUser(response.data);
+        onProfile?.(user);
+        if (maxAgeMs > 0 && Number.isSafeInteger(user.id) && user.id > 0) {
+          current.user = user;
+          current.expires = Date.now() + maxAgeMs;
+        }
+        return user;
+      })
+      .finally(() => {
+        current.pending = undefined;
+        if (current === entry && !current.user) entry = undefined;
+      });
+    return current.pending;
+  };
+}
 
-export const fetchCurrentUser = async (): Promise<CurrentUserDto> => {
-  const response = await fetchCurrentProfile();
-  return normalizeCurrentUser(response.data);
-};
+// Standalone consumers without PlanProvider only share concurrent requests.
+export const fetchCurrentUser = createProfileReader(0);
 
 export const updateUserPlan = async (userId: number | string, plan: Plan) => {
   const response = await axios.put(
